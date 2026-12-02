@@ -49,3 +49,8 @@ BELUM DIKERJAKAN (butuh persetujuan UI atau di luar cakupan)
 - Reset password lewat email (diganti kode pemulihan karena login memakai username).
 - PWA, ilustrasi latar halaman login (butuh file aset dari Figma).
 - Migrasi 0006-0009 dan kode Edge Function register / delete-account / import-osm versi terbaru ada di Supabase, belum di repo ini.
+
+FOTO MAKANAN
+Foto ada di public/images/food (42 file, dari Wikimedia Commons berlisensi CC/Public Domain).
+Data kredit ada di src/lib/foodCredits.json dan tampil di aplikasi lewat "Kredit foto".
+Aturan pemetaan nama makanan/tempat ke foto ada di src/lib/foodImages.js.

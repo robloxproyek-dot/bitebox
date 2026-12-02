@@ -71,3 +71,69 @@ main article {
     transform: none;
   }
 }
+
+/* ---- Animasi modal ---- */
+@keyframes bb-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes bb-sheet-up {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes bb-pop-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.bb-fade { animation: bb-fade-in 180ms ease-out both; }
+.bb-sheet { animation: bb-sheet-up 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (min-width: 640px) {
+  .bb-sheet { animation-name: bb-pop-in; animation-duration: 260ms; }
+}
+
+/* ---- Wizard Taste Profile ---- */
+@keyframes bb-step-fwd-in { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+@keyframes bb-step-back-in { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: none; } }
+.bb-step-fwd { animation: bb-step-fwd-in 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.bb-step-back { animation: bb-step-back-in 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.bb-rise { animation: bb-fade-up 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.bb-pop { animation: bb-pop-in 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+@keyframes bb-float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+.bb-float { animation: bb-float-y 4.2s ease-in-out infinite; }
+@keyframes bb-card-in-a { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes bb-card-out-right { to { opacity: 0; transform: translateX(120px) rotate(10deg); } }
+@keyframes bb-card-out-left { to { opacity: 0; transform: translateX(-120px) rotate(-10deg); } }
+@keyframes bb-card-out-up { to { opacity: 0; transform: translateY(-60px) scale(0.96); } }
+.bb-card-in { animation: bb-card-in-a 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.bb-card-out-r { animation: bb-card-out-right 230ms ease-in both; }
+.bb-card-out-l { animation: bb-card-out-left 230ms ease-in both; }
+.bb-card-out-u { animation: bb-card-out-up 230ms ease-in both; }
+
+/* ---- Tombol: sedikit terangkat saat hover, fokus keyboard jelas ---- */
+button[class*="bg-[#D9462F]"]:not(:disabled):hover,
+button[class*="bg-[#B73E28]"]:not(:disabled):hover {
+  box-shadow: 0 10px 22px -12px rgba(217, 70, 47, 0.75);
+  transform: translateY(-1px);
+}
+button[class*="bg-[#D9462F]"]:not(:disabled):active,
+button[class*="bg-[#B73E28]"]:not(:disabled):active {
+  transform: translateY(0) scale(0.97);
+}
+:focus-visible {
+  outline: 2px solid #D9462F;
+  outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+article[class*="cursor-pointer"] {
+  transition: transform 180ms ease-out, box-shadow 180ms ease-out, border-color 150ms ease-out;
+}
+article[class*="cursor-pointer"]:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px -18px rgba(30, 27, 24, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bb-fade, .bb-sheet, .bb-step-fwd, .bb-step-back, .bb-rise, .bb-pop, .bb-float,
+  .bb-card-in, .bb-card-out-r, .bb-card-out-l, .bb-card-out-u { animation: none !important; }
+  article[class*="cursor-pointer"]:hover { transform: none; }
+}

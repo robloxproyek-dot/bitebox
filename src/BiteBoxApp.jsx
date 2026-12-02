@@ -2,6 +2,8 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from "react"
 import * as api from "./lib/api";
 import NearbyPage from "./NearbyPage";
 import PrivacyPolicy from "./PrivacyPolicy";
+import { dishImage, FOOD_CREDITS } from "./lib/foodImages";
+import TasteWizard, { TasteTicket, TasteMini } from "./TasteWizard";
 import {
   Home,
   Compass,
@@ -35,6 +37,7 @@ import {
   Image as ImageIcon,
   Smartphone,
   KeyRound,
+  ChevronLeft,
 } from "lucide-react";
 
 // ============================================================================
@@ -78,61 +81,54 @@ function FileButton({ icon: Icon, text, capture, onFile }) {
   );
 }
 
-function PhotoPicker({ photos, max, onAdd, onRemove, label = "Foto makanan" }) {
+function SectionTitle({ n, children, aside }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-[11px] font-extrabold tabular-nums text-[#D9462F]">{n}</span>
+      <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#78716C]">{children}</span>
+      <span className="h-px flex-1 bg-[#EFE7D8]" />
+      {aside && <span className="text-[11px] font-semibold text-[#78716C]">{aside}</span>}
+    </div>
+  );
+}
+
+function PhotoPicker({ photos, max, onAdd, onRemove, label = "Foto makanan", index = "04" }) {
   const galleryRef = useRef(null);
   const cameraRef = useRef(null);
   const full = photos.length >= max;
+  const tile =
+    "flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#C9BFA9] bg-[#FBF8F1] text-[11px] font-extrabold text-[#57534E] transition-colors duration-200 hover:border-[#D9462F] hover:bg-[#FDF1EE] hover:text-[#D9462F]";
   return (
     <div>
-      <div className="flex items-center justify-between">
-        <label className="text-xs font-extrabold text-[#1E1B18]">{label}</label>
-        <span className="text-[11px] text-[#78716C]">
-          {photos.length > 0 ? `${photos.length} / ${max} foto` : "Opsional"}
-        </span>
-      </div>
-      <div className="mt-1.5 flex flex-wrap gap-2.5">
+      <SectionTitle n={index} aside={photos.length > 0 ? `${photos.length} / ${max}` : "Opsional"}>
+        {label}
+      </SectionTitle>
+      <div className="mt-3 grid grid-cols-4 gap-2.5">
         {photos.map((ph) => (
-          <div key={ph.key} className="relative h-[76px] w-[76px] shrink-0">
+          <div key={ph.key} className="bb-pop relative aspect-square">
             <img src={ph.preview} alt="Foto pilihan" className="h-full w-full rounded-xl object-cover" />
             <button
               type="button"
               onClick={() => onRemove(ph)}
               aria-label="Hapus foto"
-              className="absolute -right-1.5 -top-1.5 flex h-7 w-7 items-center justify-center rounded-full border border-[#EFE7D8] bg-white text-[#D9462F] shadow"
+              className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#1E1B18]/75 text-white hover:bg-[#1E1B18]"
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         ))}
+        {!full && (
+          <>
+            <button type="button" onClick={() => galleryRef.current?.click()} className={tile}>
+              <ImageIcon className="h-5 w-5" /> Galeri
+            </button>
+            <button type="button" onClick={() => cameraRef.current?.click()} className={tile}>
+              <Camera className="h-5 w-5" /> Kamera
+            </button>
+          </>
+        )}
       </div>
-      {!full && (
-        <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => galleryRef.current?.click()}
-            className="flex min-h-[64px] items-center gap-2.5 rounded-xl border border-dashed border-[#C9BFA9] bg-[#FBF8F1] px-3.5 text-left"
-          >
-            <ImageIcon className="h-6 w-6 shrink-0 text-[#627550]" />
-            <span className="min-w-0">
-              <span className="block text-xs font-extrabold text-[#627550]">
-                {photos.length ? "Tambah foto" : "Tambah foto makanan"}
-              </span>
-              <span className="block text-[11px] text-[#78716C]">Maks. {max} foto · JPG atau PNG</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => cameraRef.current?.click()}
-            className="flex min-h-[64px] items-center gap-2.5 rounded-xl border border-dashed border-[#C9BFA9] bg-[#FBF8F1] px-3.5 text-left"
-          >
-            <Camera className="h-6 w-6 shrink-0 text-[#627550]" />
-            <span className="min-w-0">
-              <span className="block text-xs font-extrabold text-[#627550]">Ambil foto</span>
-              <span className="block text-[11px] text-[#78716C]">Buka kamera</span>
-            </span>
-          </button>
-        </div>
-      )}
+      <p className="mt-2 text-[11px] text-[#A8A29E]">Maks. {max} foto, JPG, PNG, atau WebP.</p>
       <input
         ref={galleryRef}
         type="file"
@@ -226,6 +222,8 @@ const TASTE_TAGS = ["Spicy", "Savory", "Umami", "Sweet", "Comfort Food", "Date S
 // ============================================================================
 // KOMPONEN PENDUKUNG: MODAL OVERLAY & HIGHLIGHT TEKS
 // ============================================================================
+const EXPLORE_PAGE_SIZE = 10;
+
 function ModalOverlay({ onClose, children, noPadding = false, maxWidth = "max-w-[480px]" }) {
   useEffect(() => {
     const onKey = (e) => {
@@ -238,17 +236,159 @@ function ModalOverlay({ onClose, children, noPadding = false, maxWidth = "max-w-
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E1B18]/50 p-0 sm:p-4 backdrop-blur-[2px]"
+      className="bb-fade fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E1B18]/50 p-0 sm:p-4 backdrop-blur-[2px]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${maxWidth} max-h-[90dvh] overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[#EFE7D8] bg-white shadow-xl ${
+        className={`bb-sheet w-full ${maxWidth} max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[#EFE7D8] bg-white shadow-2xl ${
           noPadding ? "" : "p-5 overflow-y-auto"
         }`}
       >
         {children}
       </div>
     </div>
+  );
+}
+
+
+// Scroller horizontal: tanpa scrollbar bawaan, ada fade tepi + tombol panah (desktop).
+function HScroll({ children, className = "", innerClassName = "", fade = "#FAF6EE" }) {
+  const ref = useRef(null);
+  const [edge, setEdge] = useState({ l: false, r: false });
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const l = el.scrollLeft > 4;
+    const r = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setEdge((p) => (p.l === l && p.r === r ? p : { l, r }));
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    if (ro) ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", update);
+      if (ro) ro.disconnect();
+    };
+  }, [update]);
+  useEffect(update);
+  const nudge = (d) => {
+    const el = ref.current;
+    if (el) el.scrollBy({ left: d * Math.max(180, el.clientWidth * 0.8), behavior: "smooth" });
+  };
+  const arrow =
+    "absolute top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#EFE7D8] bg-white text-[#1E1B18] shadow-md transition duration-200 hover:scale-105 hover:border-[#D9462F]/50 hover:text-[#D9462F] sm:flex";
+  return (
+    <div className={`relative ${className}`}>
+      <div
+        ref={ref}
+        className={`no-scrollbar flex snap-x snap-mandatory overflow-x-auto scroll-smooth ${innerClassName}`}
+      >
+        {children}
+      </div>
+      <span
+        aria-hidden="true"
+        style={{ background: `linear-gradient(to right, ${fade}, transparent)` }}
+        className={`pointer-events-none absolute inset-y-0 left-0 w-10 transition-opacity duration-200 ${edge.l ? "opacity-100" : "opacity-0"}`}
+      />
+      <span
+        aria-hidden="true"
+        style={{ background: `linear-gradient(to left, ${fade}, transparent)` }}
+        className={`pointer-events-none absolute inset-y-0 right-0 w-10 transition-opacity duration-200 ${edge.r ? "opacity-100" : "opacity-0"}`}
+      />
+      <button
+        type="button"
+        aria-label="Geser ke kiri"
+        tabIndex={edge.l ? 0 : -1}
+        onClick={() => nudge(-1)}
+        className={`${arrow} left-1.5 ${edge.l ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      >
+        <ChevronLeft className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        aria-label="Geser ke kanan"
+        tabIndex={edge.r ? 0 : -1}
+        onClick={() => nudge(1)}
+        className={`${arrow} right-1.5 ${edge.r ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      >
+        <ChevronRight className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
+function pageWindow(page, pages) {
+  if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
+  const set = new Set([1, pages, page - 1, page, page + 1]);
+  if (page <= 3) [2, 3, 4].forEach((n) => set.add(n));
+  if (page >= pages - 2) [pages - 1, pages - 2, pages - 3].forEach((n) => set.add(n));
+  const nums = [...set].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const out = [];
+  nums.forEach((n, i) => {
+    if (i > 0 && n - nums[i - 1] > 1) out.push("gap" + n);
+    out.push(n);
+  });
+  return out;
+}
+
+function Pager({ page, pages, total, size, onChange }) {
+  if (pages <= 1) return null;
+  const from = (page - 1) * size + 1;
+  const to = Math.min(total, page * size);
+  const nav =
+    "inline-flex h-10 items-center gap-1 rounded-full border px-3.5 text-xs font-extrabold transition duration-200 disabled:cursor-not-allowed disabled:opacity-40";
+  return (
+    <nav aria-label="Halaman daftar" className="flex flex-col items-center gap-3 pt-3 sm:flex-row sm:justify-between">
+      <p className="text-[11px] font-semibold text-[#78716C]">
+        Menampilkan {from}–{to} dari {total}
+      </p>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onChange(page - 1)}
+          className={`${nav} border-[#EFE7D8] bg-white text-[#1E1B18] enabled:hover:-translate-x-0.5 enabled:hover:border-[#D9462F]/50 enabled:hover:text-[#D9462F]`}
+        >
+          <ChevronLeft className="h-4 w-4" /> Back
+        </button>
+        <div className="hidden items-center gap-1 sm:flex">
+          {pageWindow(page, pages).map((n) =>
+            typeof n === "string" ? (
+              <span key={n} className="px-1 text-xs text-[#A8A29E]">…</span>
+            ) : (
+              <button
+                key={n}
+                type="button"
+                aria-current={n === page ? "page" : undefined}
+                onClick={() => onChange(n)}
+                className={`h-10 min-w-[2.5rem] rounded-full px-2 text-xs font-extrabold transition duration-200 ${
+                  n === page
+                    ? "bg-[#1E1B18] text-white"
+                    : "text-[#57534E] hover:bg-white hover:text-[#D9462F]"
+                }`}
+              >
+                {n}
+              </button>
+            )
+          )}
+        </div>
+        <span className="px-2 text-xs font-bold text-[#57534E] sm:hidden">
+          {page} / {pages}
+        </span>
+        <button
+          type="button"
+          disabled={page >= pages}
+          onClick={() => onChange(page + 1)}
+          className={`${nav} border-[#D9462F] bg-[#D9462F] text-white enabled:hover:translate-x-0.5 enabled:hover:bg-[#C13A24]`}
+        >
+          Next <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+    </nav>
   );
 }
 
@@ -577,6 +717,7 @@ export default function App() {
     location: "",
     coverImage: api.DEFAULT_COVER,
     tasteLevels: { ...api.DEFAULT_TASTE },
+    tasteExtra: {},
     hasTaste: false,
   });
 
@@ -593,7 +734,10 @@ export default function App() {
   const [dataState, setDataState] = useState("idle"); // "idle" | "loading" | "error"
   const [busy, setBusy] = useState(false);
   const [userPos, setUserPos] = useState(null);
-  const [exploreLimit, setExploreLimit] = useState(40);
+  const [explorePage, setExplorePage] = useState(1);
+  const [logHoverStar, setLogHoverStar] = useState(0);
+  const [tasteCardOpen, setTasteCardOpen] = useState(false);
+  const [creditsOpen, setCreditsOpen] = useState(false);
   const ctxRef = useRef(null);
 
   // --- FORM AUTH ---
@@ -724,6 +868,11 @@ export default function App() {
     };
   }, [meBase, reviews]);
 
+  const tasteAllLevels = useMemo(
+    () => ({ ...meBase.tasteLevels, sour: meBase.tasteExtra?.sour, spice: meBase.tasteExtra?.spice }),
+    [meBase.tasteLevels, meBase.tasteExtra]
+  );
+
   const restaurantsById = useMemo(() => Object.fromEntries(restaurants.map((r) => [r.id, r])), [restaurants]);
 
   const allUsers = useMemo(() => {
@@ -837,6 +986,16 @@ export default function App() {
         tasteLevels: hasTaste
           ? { spicy: sc.spicy, sweet: sc.sweet, savory: sc.savory }
           : { ...api.DEFAULT_TASTE },
+        tasteExtra: hasTaste
+          ? {
+              sour: sc.sour,
+              spice: sc.spice,
+              cuisines: Array.isArray(sc.cuisines) ? sc.cuisines : [],
+              diet: Array.isArray(sc.diet) ? sc.diet : [],
+              allergies: Array.isArray(sc.allergies) ? sc.allergies : [],
+              budget: sc.budget,
+            }
+          : {},
         hasTaste,
       }));
       setDataState("idle");
@@ -1619,7 +1778,7 @@ export default function App() {
 
   // --- EXPLORE FILTERING ---
   useEffect(() => {
-    setExploreLimit(40);
+    setExplorePage(1);
   }, [exploreQuery, activeFilters, quickTopRated, quickNearest]);
 
   const resetAllFilters = () => {
@@ -1676,11 +1835,21 @@ export default function App() {
     return list;
   }, [restaurants, exploreQuery, activeFilters, quickNearest, quickTopRated, userPos]);
 
+  const explorePages = Math.max(1, Math.ceil(filteredRestaurants.length / EXPLORE_PAGE_SIZE));
+  const explorePageSafe = Math.min(explorePage, explorePages);
+
   const recommendedRestaurants = useMemo(() => {
+    const likes = new Set(
+      (meBase.tasteExtra?.cuisines || []).map((c) => (c === "Dessert & Kopi" ? "Coffee" : c))
+    );
     const score = (r) =>
-      r.reviewCount * 10 + (r.rating || 0) + (r.hours !== "Jam buka belum ada" ? 2 : 0) + (r.category !== "Restoran" ? 1 : 0);
+      r.reviewCount * 10 +
+      (r.rating || 0) +
+      (r.hours !== "Jam buka belum ada" ? 2 : 0) +
+      (r.category !== "Restoran" ? 1 : 0) +
+      (r.cuisine && likes.has(r.cuisine) ? 25 : 0);
     return [...restaurants].sort((a, b) => score(b) - score(a)).slice(0, 5);
-  }, [restaurants]);
+  }, [restaurants, meBase.tasteExtra]);
 
   // --- BLEND HELPERS ---
   const activePlan = groupPlans.find((p) => p.id === activePlanId) || groupPlans[0];
@@ -2034,97 +2203,37 @@ export default function App() {
 
   if (screen === "taste") {
     return (
-      <div className="min-h-screen bg-[#FAF6EE] flex items-center justify-center p-4">
-        <div className="w-full max-w-[440px] rounded-3xl border border-[#EFE7D8] bg-white p-6 shadow-sm space-y-5">
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => setScreen("app")}
-              className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-[#FAF6EE]"
-            >
-              <ArrowLeft className="h-5 w-5 text-[#1E1B18]" />
-            </button>
-            <span className="text-xs font-extrabold uppercase tracking-wider text-[#D9462F]">
-              Taste Profile
-            </span>
-            <span className="w-11" />
-          </div>
-
-          <div>
-            <h1 className="text-xl font-extrabold text-[#1E1B18]">Atur preferensi rasamu</h1>
-            <p className="mt-1 text-xs text-[#78716C]">
-              Dipakai untuk menghitung rekomendasi tempat dan skor Food Twin.
-            </p>
-          </div>
-
-          <div className="space-y-4">
-            {[
-              { key: "spicy", label: "Level Pedas", accent: "accent-[#D9462F]" },
-              { key: "sweet", label: "Suka Manis", accent: "accent-[#E8B849]" },
-              { key: "savory", label: "Suka Gurih / Umami", accent: "accent-[#627550]" },
-            ].map((item) => (
-              <div key={item.key} className="rounded-2xl border border-[#EFE7D8] bg-[#FAF6EE] p-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#1E1B18]">{item.label}</span>
-                  <span className="text-xs font-extrabold text-[#D9462F]">
-                    {me.tasteLevels[item.key]}/5
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={5}
-                  value={me.tasteLevels[item.key]}
-                  onChange={(e) =>
-                    setMe((prev) => ({
-                      ...prev,
-                      tasteLevels: { ...prev.tasteLevels, [item.key]: Number(e.target.value) },
-                    }))
-                  }
-                  className={`mt-2 w-full ${item.accent}`}
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="rounded-2xl bg-[#1E1B18] p-4 text-white">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-[#E8B849]">
-              Taste Card Aktif
-            </p>
-            <p className="mt-1 text-base font-extrabold">{me.archetype}</p>
-            <p className="mt-1 text-xs text-white/75">
-              Spicy {me.tasteLevels.spicy}/5 · Sweet {me.tasteLevels.sweet}/5 · Savory {me.tasteLevels.savory}/5
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={async () => {
-              if (busy) return;
-              setBusy(true);
-              try {
-                await api.saveTaste(meBase.uid, meBase.tasteLevels);
-                setTasteByUid((prev) => ({
-                  ...prev,
-                  [meBase.uid]: { user_id: meBase.uid, scores: meBase.tasteLevels },
-                }));
-                setMe((prev) => ({ ...prev, hasTaste: true }));
-                setScreen("app");
-                showToast("Taste Profile diperbarui");
-              } catch (e) {
-                failToast(e, "Gagal menyimpan Taste Profile.");
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="h-11 w-full rounded-full bg-[#D9462F] text-sm font-bold text-white hover:bg-[#C13A24]"
-          >
-            Simpan & Lanjut ke BiteBox
-          </button>
-        </div>
+      <>
+        <TasteWizard
+          initial={{ levels: meBase.tasteLevels, extra: meBase.tasteExtra || {} }}
+          isFirstRun={!meBase.hasTaste}
+          username={meBase.username}
+          saving={busy}
+          onSkip={() => setScreen("app")}
+          onClose={() => setScreen("app")}
+          onShare={(text) => shareText("Taste Card BiteBox", text)}
+          onSave={async ({ levels, extra }) => {
+            if (busy) return;
+            setBusy(true);
+            try {
+              await api.saveTaste(meBase.uid, levels, extra);
+              setTasteByUid((prev) => ({
+                ...prev,
+                [meBase.uid]: { user_id: meBase.uid, scores: { ...extra, ...levels } },
+              }));
+              setMe((prev) => ({ ...prev, tasteLevels: levels, tasteExtra: extra, hasTaste: true }));
+              setScreen("app");
+              showToast("Taste Profile disimpan");
+            } catch (e) {
+              failToast(e, "Gagal menyimpan Taste Profile.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
         {recoveryEl}
         {toastEl}
-      </div>
+      </>
     );
   }
 
@@ -2220,7 +2329,7 @@ export default function App() {
         )}
 
         {/* Foto review: satu atau lebih (geser), klik untuk Lightbox */}
-        {rev.image && (
+        {rev.image && !rev.photoless && (
           <div className="relative mt-3">
             <div
               className={`flex gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar ${
@@ -2460,7 +2569,7 @@ export default function App() {
 
         {/* Kartu Kurasi Horizontal (ala Substack) jika ada */}
         {dia.curatedCards && dia.curatedCards.length > 0 ? (
-          <div className="mt-3 flex gap-3 overflow-x-auto pb-1 snap-x">
+          <HScroll className="mt-3" fade="#FFFFFF" innerClassName="gap-3 pb-1">
             {dia.curatedCards.map((card, i) => (
               <div
                 key={i}
@@ -2477,7 +2586,7 @@ export default function App() {
                 </div>
               </div>
             ))}
-          </div>
+          </HScroll>
         ) : dia.images && dia.images.length > 0 ? (
           <div
             className={`mt-3 grid gap-2 ${
@@ -2753,6 +2862,15 @@ export default function App() {
                     {b.label}
                   </span>
                 ))}
+                {isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => (me.hasTaste ? setTasteCardOpen(true) : setScreen("taste"))}
+                    className="inline-flex h-7 items-center gap-1 rounded-full border border-[#D9462F]/40 bg-white px-2.5 text-[10px] font-extrabold text-[#D9462F] hover:bg-[#FDEEEB]"
+                  >
+                    <Sparkles className="h-3 w-3" /> {me.hasTaste ? "Lihat Taste Card" : "Buat Taste Card"}
+                  </button>
+                )}
               </div>
 
               <p className="mt-2 inline-flex items-center gap-1 text-xs text-[#78716C]">
@@ -3047,7 +3165,7 @@ export default function App() {
           <div className="space-y-2">
             <button
               type="button"
-              onClick={() => setScreen("taste")}
+              onClick={() => openUserProfile("me")}
               className="flex w-full items-center gap-3 rounded-2xl border border-[#EFE7D8] bg-[#FAF6EE] p-3 text-left hover:border-[#D9462F]/40 transition"
             >
               <UserAvatar
@@ -3111,7 +3229,7 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-8 space-y-4 min-w-0">
                 {/* Bar Profil Mutual di Atas (Lingkaran, klik langsung buka profil mutual) */}
-                <div className="-mx-2 flex gap-3 overflow-x-auto px-2 pb-2 pt-2">
+                <HScroll className="-mx-2" innerClassName="gap-3 px-2 pb-2 pt-2">
                   <button
                     type="button"
                     onClick={() => setFeedAuthorFilter("all")}
@@ -3163,7 +3281,7 @@ export default function App() {
                       Teman
                     </span>
                   </button>
-                </div>
+                </HScroll>
 
                 {/* Pintasan buka profil mutual saat filter aktif */}
                 {feedAuthorFilter !== "all" && (
@@ -3256,22 +3374,20 @@ export default function App() {
 
               {/* Right Sidebar Desktop */}
               <div className="hidden lg:block lg:col-span-4 space-y-4">
-                <div className="rounded-2xl bg-[#1E1B18] p-5 text-white">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-[#E8B849]">
-                    Taste Card Aktif
-                  </p>
-                  <h3 className="mt-1 text-base font-extrabold">{me.archetype}</h3>
-                  <p className="mt-1 text-xs text-white/75">
-                    Spicy {me.tasteLevels.spicy}/5 · Sweet {me.tasteLevels.sweet}/5 · Savory {me.tasteLevels.savory}/5
-                  </p>
+                {me.hasTaste ? (
+                  <TasteMini archetype={me.archetype} levels={tasteAllLevels} onOpen={() => setTasteCardOpen(true)} />
+                ) : (
                   <button
                     type="button"
                     onClick={() => setScreen("taste")}
-                    className="mt-4 h-10 w-full rounded-full bg-white/10 text-xs font-bold text-white hover:bg-white/20"
+                    className="block w-full rounded-2xl border border-dashed border-[#CFC6B2] bg-white p-4 text-left transition hover:border-[#D9462F]/50"
                   >
-                    Ubah Taste Profile
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#78716C]">Taste Card</span>
+                    <span className="mt-2 block text-sm font-extrabold text-[#1E1B18]">Kamu belum punya Taste Card</span>
+                    <span className="mt-1 block text-xs text-[#78716C]">Jawab beberapa pertanyaan, sekitar 1 menit.</span>
+                    <span className="mt-3 inline-flex text-xs font-extrabold text-[#D9462F]">Buat sekarang →</span>
                   </button>
-                </div>
+                )}
 
                 <div className="rounded-2xl border border-[#EFE7D8] bg-white p-4">
                   <div className="flex items-center justify-between">
@@ -3457,7 +3573,7 @@ export default function App() {
                       <h2 className="text-sm font-extrabold text-[#1E1B18]">
                         Rekomendasi untuk seleramu
                       </h2>
-                      <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+                      <HScroll innerClassName="gap-3 pb-2">
                         {recommendedRestaurants.map((resto) => (
                           <article
                             key={resto.id}
@@ -3487,12 +3603,12 @@ export default function App() {
                             </p>
                           </article>
                         ))}
-                      </div>
+                      </HScroll>
                     </section>
                   )}
 
                   {/* Daftar Restoran */}
-                  <section className="space-y-3">
+                  <section id="explore-list" className="scroll-mt-4 space-y-3">
                     <h2 className="text-sm font-extrabold text-[#1E1B18]">
                       Semua Tempat ({filteredRestaurants.length})
                     </h2>
@@ -3515,7 +3631,7 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {filteredRestaurants.slice(0, exploreLimit).map((resto) => (
+                        {filteredRestaurants.slice((explorePageSafe - 1) * EXPLORE_PAGE_SIZE, explorePageSafe * EXPLORE_PAGE_SIZE).map((resto) => (
                           <article
                             key={resto.id}
                             onClick={() => setSelectedRestaurant(resto)}
@@ -3556,19 +3672,25 @@ export default function App() {
                         ))}
                       </div>
                     )}
-                    {filteredRestaurants.length > exploreLimit && (
-                      <button
-                        type="button"
-                        onClick={() => setExploreLimit((n) => n + 40)}
-                        className="h-11 w-full rounded-full border border-[#EFE7D8] bg-white text-xs font-extrabold text-[#D9462F]"
-                      >
-                        Tampilkan lebih banyak
-                      </button>
-                    )}
+                    <Pager
+                      page={explorePageSafe}
+                      pages={explorePages}
+                      total={filteredRestaurants.length}
+                      size={EXPLORE_PAGE_SIZE}
+                      onChange={(n) => {
+                        setExplorePage(n);
+                        document.getElementById("explore-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                    />
                   </section>
                 </>
               )}
-              <p className="pb-2 text-center text-[10px] text-[#78716C]">© OpenStreetMap contributors</p>
+              <p className="pb-2 text-center text-[10px] text-[#78716C]">
+                © OpenStreetMap contributors ·{" "}
+                <button type="button" onClick={() => setCreditsOpen(true)} className="font-bold underline hover:text-[#D9462F]">
+                  Kredit foto
+                </button>
+              </p>
             </div>
           )}
 
@@ -4036,7 +4158,7 @@ export default function App() {
               {blendMode === "twin" && (
                 <div className="space-y-4">
                   {/* Pilih Partner */}
-                  <div className="flex gap-2 overflow-x-auto pb-1">
+                  <HScroll innerClassName="gap-2 pb-1">
                     {twinUsers.map((u) => (
                       <button
                         key={u.id}
@@ -4052,7 +4174,7 @@ export default function App() {
                         <span className="text-[10px] opacity-80">{u.matchScore}%</span>
                       </button>
                     ))}
-                  </div>
+                  </HScroll>
 
                   {!selectedTwin && (
                     <p className="rounded-2xl border border-[#EFE7D8] bg-white p-5 text-center text-xs text-[#78716C]">
@@ -4263,207 +4385,215 @@ export default function App() {
       {/* MODAL: LOG A DISH (2 MODE: REVIEW RESTO VS DIARY BEBAS + AUTOCOMPLETE) */}
       {/* ================================================================== */}
       {logModalOpen && (
-        <ModalOverlay onClose={() => setLogModalOpen(false)} noPadding>
-          <form onSubmit={handleSubmitPost} className="flex max-h-[88dvh] flex-col bg-white">
-            {/* Sticky Header */}
-            <div className="border-b border-[#EFE7D8] px-5 pt-4 pb-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-extrabold text-[#1E1B18]">
-                  {editing ? (editing.kind === "review" ? "Edit Review" : "Edit Diary") : "Log a Dish"}
-                </h2>
+        <ModalOverlay onClose={() => setLogModalOpen(false)} noPadding maxWidth="max-w-[480px] sm:max-w-[700px] lg:max-w-[860px]">
+          <form onSubmit={handleSubmitPost} className="flex max-h-[92dvh] flex-col bg-white sm:max-h-[90dvh]">
+            <div className="px-5 pt-5 sm:px-7">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#D9462F]">
+                    {editing ? "Ubah catatan" : "Catat makananmu"}
+                  </p>
+                  <h2 className="mt-1 text-[22px] font-extrabold leading-tight tracking-tight text-[#1E1B18]">
+                    {editing ? (editing.kind === "review" ? "Edit Review" : "Edit Diary") : "Log a Dish"}
+                  </h2>
+                </div>
                 <button
                   type="button"
                   onClick={() => setLogModalOpen(false)}
                   aria-label="Tutup modal"
-                  className="flex h-11 w-11 items-center justify-center rounded-full text-[#78716C] hover:bg-[#FAF6EE]"
+                  className="-mr-2 -mt-1 flex h-11 w-11 items-center justify-center rounded-full text-[#78716C] hover:bg-[#FAF6EE] hover:text-[#1E1B18]"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
-
-              {/* Segmented Control: Review vs Diary */}
-              <div className={`mt-2 grid-cols-2 gap-1 rounded-xl bg-[#F4EFE4] p-1 ${editing ? "hidden" : "grid"}`}>
-                <button
-                  type="button"
-                  onClick={() => setLogMode("review")}
-                  className={`h-10 rounded-lg text-xs font-extrabold transition ${
-                    logMode === "review"
-                      ? "bg-white text-[#D9462F] shadow-sm"
-                      : "text-[#78716C] hover:text-[#1E1B18]"
-                  }`}
-                >
-                  Review Resto
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLogMode("diary")}
-                  className={`h-10 rounded-lg text-xs font-extrabold transition ${
-                    logMode === "diary"
-                      ? "bg-white text-[#8A5A00] shadow-sm"
-                      : "text-[#78716C] hover:text-[#1E1B18]"
-                  }`}
-                >
-                  Diary Bebas
-                </button>
-              </div>
+              {editing ? (
+                <div className="mt-4 border-b border-[#EFE7D8]" />
+              ) : (
+                <div className="mt-4 flex gap-7 border-b border-[#EFE7D8]" role="tablist">
+                  {[
+                    { id: "review", label: "Review Resto" },
+                    { id: "diary", label: "Diary Bebas" },
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={logMode === t.id}
+                      onClick={() => setLogMode(t.id)}
+                      className={`relative -mb-px pb-3 text-sm font-extrabold transition-colors duration-200 ${
+                        logMode === t.id ? "text-[#1E1B18]" : "text-[#A8A29E] hover:text-[#57534E]"
+                      }`}
+                    >
+                      {t.label}
+                      <span
+                        className={`absolute inset-x-0 bottom-0 h-0.5 origin-left rounded-full bg-[#D9462F] transition-transform duration-300 ${
+                          logMode === t.id ? "scale-x-100" : "scale-x-0"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+            <div className="grid flex-1 content-start gap-x-9 gap-y-6 overflow-y-auto px-5 py-5 sm:px-7 lg:grid-cols-2">
               {logMode === "review" ? (
                 <>
-                  {/* Search Autocomplete Restoran 2 Tahap */}
-                  <div>
-                    <label className="text-xs font-extrabold text-[#1E1B18]">
-                      Pilih Restoran <span className="text-[#D9462F]">*</span>
-                    </label>
-                    <p className="mb-1.5 text-[11px] text-[#78716C]">
-                      Coba ketik "rumah makan" lalu pilih kategori atau tempat spesifik.
-                    </p>
-                    {!editing && (
-                      <RestaurantAutocomplete
-                        restaurants={restaurants}
-                        selectedRestaurant={logSelectedResto}
-                        onSelect={setLogSelectedResto}
-                        onAddNewRestaurant={handleAddNewRestaurant}
-                      />
-                    )}
-                    {logSelectedResto && (
-                      <div className="mt-2 flex items-center justify-between rounded-xl bg-[#EEF6F0] px-3 py-2 text-xs">
-                        <span className="font-bold text-[#3D7A5E]">
-                          Terpilih: {logSelectedResto.name}
-                        </span>
-                        <span className="text-[11px] text-[#57534E]">{logSelectedResto.area}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Tag Menu yang Dipesan */}
-                  <div>
-                    <label className="text-xs font-extrabold text-[#1E1B18]">
-                      Menu yang Dipesan
-                    </label>
-                    <div className="mt-1.5 flex gap-2">
-                      <input
-                        type="text"
-                        value={logDishInput}
-                        onChange={(e) => setLogDishInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            addOrderedDishTag();
-                          }
-                        }}
-                        placeholder="Contoh: Rendang Daging, Es Teh"
-                        className="h-11 min-w-0 flex-1 rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] px-3 text-xs outline-none focus:border-[#D9462F] focus:bg-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={addOrderedDishTag}
-                        className="h-11 shrink-0 rounded-xl bg-[#1E1B18] px-3.5 text-xs font-bold text-white"
-                      >
-                        + Tag
-                      </button>
-                    </div>
-                    {logOrderedDishes.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {logOrderedDishes.map((d) => (
-                          <span
-                            key={d}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#FDEEEB] px-2.5 py-1 text-[11px] font-bold text-[#D9462F]"
-                          >
-                            {d}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLogOrderedDishes((prev) => prev.filter((x) => x !== d))
-                              }
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
+                  <div className="space-y-6">
+                    <div>
+                      <SectionTitle n="01">Tempat & pesanan</SectionTitle>
+                      <label className="mt-3 block text-xs font-extrabold text-[#1E1B18]">
+                        Pilih restoran <span className="text-[#D9462F]">*</span>
+                      </label>
+                      <p className="mb-2 mt-0.5 text-[11px] text-[#78716C]">
+                        Ketik "rumah makan" lalu pilih kategori atau tempat spesifik.
+                      </p>
+                      {!editing && (
+                        <RestaurantAutocomplete
+                          restaurants={restaurants}
+                          selectedRestaurant={logSelectedResto}
+                          onSelect={setLogSelectedResto}
+                          onAddNewRestaurant={handleAddNewRestaurant}
+                        />
+                      )}
+                      {logSelectedResto && (
+                        <div className="mt-2.5 flex items-center gap-3 border-l-[3px] border-[#D9462F] bg-[#FAF6EE] py-2 pl-3 pr-3">
+                          <MapPin className="h-4 w-4 shrink-0 text-[#D9462F]" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-extrabold text-[#1E1B18]">
+                              {logSelectedResto.name}
+                            </span>
+                            <span className="block truncate text-[11px] text-[#78716C]">{logSelectedResto.area}</span>
                           </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                        </div>
+                      )}
 
-                  {/* Rating 1.0 - 5.0 */}
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-extrabold text-[#1E1B18]">Rating</label>
-                      <span className="rounded-full bg-[#FDF3D7] px-2.5 py-0.5 text-xs font-extrabold text-[#8A5A00]">
-                        ★ {logRating.toFixed(1)} / 5.0
-                      </span>
-                    </div>
-                    <div className="mt-2 grid grid-cols-5 gap-1.5">
-                      {[1, 2, 3, 4, 5].map((val) => (
-                        <button
-                          key={val}
-                          type="button"
-                          onClick={() => setLogRating(val)}
-                          className={`h-11 rounded-xl text-xs font-extrabold transition ${
-                            Math.round(logRating) === val
-                              ? "bg-[#E8B849] text-[#1E1B18]"
-                              : "border border-[#EFE7D8] bg-[#FAF6EE] text-[#57534E]"
-                          }`}
-                        >
-                          ★ {val}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Ulasan */}
-                  <div>
-                    <label className="text-xs font-extrabold text-[#1E1B18]">
-                      Ceritakan pengalamanmu <span className="text-[#D9462F]">*</span>
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={logText}
-                      onChange={(e) => setLogText(e.target.value)}
-                      placeholder="Rasa makanannya gimana, porsinya pas atau kurang, cocok buat acara apa?"
-                      className="mt-1.5 w-full rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] p-3 text-xs outline-none focus:border-[#D9462F] focus:bg-white"
-                    />
-                  </div>
-
-                  {/* Tag Rasa */}
-                  <div>
-                    <label className="text-xs font-extrabold text-[#1E1B18]">Tag Rasa</label>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {TASTE_TAGS.map((tag) => {
-                        const active = logTags.includes(tag);
-                        return (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={() =>
-                              setLogTags((prev) =>
-                                active ? prev.filter((x) => x !== tag) : [...prev, tag]
-                              )
+                      <label className="mt-4 block text-xs font-extrabold text-[#1E1B18]">Menu yang dipesan</label>
+                      <div className="mt-1.5 flex gap-2">
+                        <input
+                          type="text"
+                          value={logDishInput}
+                          onChange={(e) => setLogDishInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              addOrderedDishTag();
                             }
-                            className={`h-9 rounded-full px-3 text-[11px] font-bold transition ${
-                              active
-                                ? "bg-[#627550] text-white"
-                                : "border border-[#EFE7D8] bg-[#FAF6EE] text-[#57534E]"
-                            }`}
-                          >
-                            {tag}
-                          </button>
-                        );
-                      })}
+                          }}
+                          placeholder="Contoh: Rendang Daging, Es Teh"
+                          className="h-11 min-w-0 flex-1 rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] px-3 text-xs outline-none focus:border-[#D9462F] focus:bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={addOrderedDishTag}
+                          className="h-11 shrink-0 rounded-xl bg-[#1E1B18] px-4 text-xs font-bold text-white hover:bg-[#3B3733]"
+                        >
+                          Tambah
+                        </button>
+                      </div>
+                      {logOrderedDishes.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {logOrderedDishes.map((d) => (
+                            <span
+                              key={d}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#FDEEEB] py-1 pl-2.5 pr-1.5 text-[11px] font-bold text-[#D9462F]"
+                            >
+                              {d}
+                              <button
+                                type="button"
+                                aria-label={`Hapus ${d}`}
+                                onClick={() => setLogOrderedDishes((prev) => prev.filter((x) => x !== d))}
+                                className="flex h-4 w-4 items-center justify-center rounded-full hover:bg-[#D9462F]/15"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <SectionTitle n="02">Rating</SectionTitle>
+                      <div
+                        className="mt-3 flex items-center gap-0.5"
+                        onMouseLeave={() => setLogHoverStar(0)}
+                        role="radiogroup"
+                        aria-label="Rating"
+                      >
+                        {[1, 2, 3, 4, 5].map((n) => {
+                          const lit = n <= (logHoverStar || Math.round(logRating));
+                          return (
+                            <button
+                              key={n}
+                              type="button"
+                              role="radio"
+                              aria-checked={Math.round(logRating) === n}
+                              aria-label={`${n} bintang`}
+                              onMouseEnter={() => setLogHoverStar(n)}
+                              onClick={() => setLogRating(n)}
+                              className="rounded-md p-1 transition-transform duration-150 hover:scale-110"
+                            >
+                              <Star
+                                className={`h-8 w-8 transition-colors duration-150 ${
+                                  lit ? "fill-[#E8B849] text-[#E8B849]" : "fill-transparent text-[#D6CFC2]"
+                                }`}
+                              />
+                            </button>
+                          );
+                        })}
+                        <span className="ml-3 text-sm font-extrabold text-[#1E1B18]">
+                          {["", "Kurang", "Biasa", "Lumayan", "Enak", "Juara"][logHoverStar || Math.round(logRating)]}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  <PhotoPicker photos={logPhotos} max={5} onAdd={addPhotos} onRemove={removePhoto} />
+                  <div className="space-y-6">
+                    <div>
+                      <SectionTitle n="03">Ceritamu</SectionTitle>
+                      <label className="mt-3 block text-xs font-extrabold text-[#1E1B18]">
+                        Ceritakan pengalamanmu <span className="text-[#D9462F]">*</span>
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={logText}
+                        onChange={(e) => setLogText(e.target.value)}
+                        placeholder="Rasa makanannya gimana, porsinya pas atau kurang, cocok buat acara apa?"
+                        className="mt-1.5 w-full rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] p-3 text-xs leading-relaxed outline-none focus:border-[#D9462F] focus:bg-white"
+                      />
+                      <label className="mt-4 block text-xs font-extrabold text-[#1E1B18]">Tag rasa</label>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {TASTE_TAGS.map((tag) => {
+                          const active = logTags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() =>
+                                setLogTags((prev) => (active ? prev.filter((x) => x !== tag) : [...prev, tag]))
+                              }
+                              className={`h-9 rounded-full border px-3.5 text-[11px] font-bold transition-colors duration-200 ${
+                                active
+                                  ? "border-[#627550] bg-[#627550] text-white"
+                                  : "border-[#E4DBC8] bg-white text-[#57534E] hover:border-[#627550]"
+                              }`}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <PhotoPicker photos={logPhotos} max={5} onAdd={addPhotos} onRemove={removePhoto} index="04" />
+                  </div>
                 </>
               ) : (
                 <>
-                  {/* MODE DIARY BEBAS */}
                   <div>
-                    <label className="text-xs font-extrabold text-[#1E1B18]">
-                      Judul Singkat (Opsional)
-                    </label>
+                    <SectionTitle n="01">Tulisanmu</SectionTitle>
+                    <label className="mt-3 block text-xs font-extrabold text-[#1E1B18]">Judul singkat (opsional)</label>
                     <input
                       type="text"
                       value={diaryTitle}
@@ -4471,99 +4601,109 @@ export default function App() {
                       placeholder="Misal: Top 5 makanan favoritku di Bandung"
                       className="mt-1.5 h-11 w-full rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] px-3 text-xs outline-none focus:border-[#D9462F] focus:bg-white"
                     />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-extrabold text-[#1E1B18]">
-                      Catatan / Cerita Kuliner <span className="text-[#D9462F]">*</span>
+                    <label className="mt-4 block text-xs font-extrabold text-[#1E1B18]">
+                      Catatan / cerita kuliner <span className="text-[#D9462F]">*</span>
                     </label>
                     <textarea
-                      rows={4}
+                      rows={8}
                       value={logText}
                       onChange={(e) => setLogText(e.target.value)}
                       placeholder="Tulis rekomendasi, cerita makan hari ini, atau list hidden gem versimu..."
-                      className="mt-1.5 w-full rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] p-3 text-xs outline-none focus:border-[#D9462F] focus:bg-white"
+                      className="mt-1.5 w-full rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] p-3 text-xs leading-relaxed outline-none focus:border-[#D9462F] focus:bg-white"
                     />
                   </div>
 
-                  <div>
-                    <label className="text-xs font-extrabold text-[#1E1B18]">
-                      Tag Tempat (Opsional, boleh lebih dari satu)
-                    </label>
-                    <div className="mt-1.5">
-                      <RestaurantAutocomplete
-                        restaurants={restaurants}
-                        selectedRestaurant={null}
-                        onAddNewRestaurant={handleAddNewRestaurant}
-                        placeholder="Cari & tag tempat makan (opsional)..."
-                        onSelect={(r) => {
-                          if (!r) return;
-                          if (!diaryTaggedPlaces.includes(r.name)) {
-                            setDiaryTaggedPlaces((prev) => [...prev, r.name]);
-                          }
-                        }}
-                      />
-                    </div>
-                    {diaryTaggedPlaces.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {diaryTaggedPlaces.map((place) => (
-                          <span
-                            key={place}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#FDF3D7] px-2.5 py-1 text-[11px] font-bold text-[#8A5A00]"
-                          >
-                            <MapPin className="h-3 w-3" /> {place}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDiaryTaggedPlaces((prev) => prev.filter((x) => x !== place))
-                              }
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          </span>
-                        ))}
+                  <div className="space-y-6">
+                    <div>
+                      <SectionTitle n="02" aside="Opsional">Tag tempat</SectionTitle>
+                      <div className="mt-3">
+                        <RestaurantAutocomplete
+                          restaurants={restaurants}
+                          selectedRestaurant={null}
+                          onAddNewRestaurant={handleAddNewRestaurant}
+                          placeholder="Cari & tag tempat makan..."
+                          onSelect={(r) => {
+                            if (!r) return;
+                            if (!diaryTaggedPlaces.includes(r.name)) {
+                              setDiaryTaggedPlaces((prev) => [...prev, r.name]);
+                            }
+                          }}
+                        />
                       </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-extrabold text-[#1E1B18]">Siapa yang bisa melihat</label>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {[
-                        { id: "friends_only", label: "Teman" },
-                        { id: "public", label: "Publik" },
-                        { id: "private", label: "Hanya Saya" },
-                      ].map((opt) => {
-                        const active = diaryVisibility === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setDiaryVisibility(opt.id)}
-                            className={`h-9 rounded-full px-3 text-[11px] font-bold transition ${
-                              active
-                                ? "bg-[#627550] text-white"
-                                : "border border-[#EFE7D8] bg-[#FAF6EE] text-[#57534E]"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
+                      {diaryTaggedPlaces.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {diaryTaggedPlaces.map((place) => (
+                            <span
+                              key={place}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#FDF3D7] py-1 pl-2.5 pr-1.5 text-[11px] font-bold text-[#8A5A00]"
+                            >
+                              <MapPin className="h-3 w-3" /> {place}
+                              <button
+                                type="button"
+                                aria-label={`Hapus ${place}`}
+                                onClick={() => setDiaryTaggedPlaces((prev) => prev.filter((x) => x !== place))}
+                                className="flex h-4 w-4 items-center justify-center rounded-full hover:bg-[#8A5A00]/15"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  </div>
 
-                  <PhotoPicker photos={logPhotos} max={5} onAdd={addPhotos} onRemove={removePhoto} label="Foto" />
+                    <div>
+                      <SectionTitle n="03">Siapa yang bisa melihat</SectionTitle>
+                      <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Visibilitas diary">
+                        {[
+                          { id: "friends_only", label: "Teman", sub: "Saling follow" },
+                          { id: "public", label: "Publik", sub: "Semua orang" },
+                          { id: "private", label: "Hanya Saya", sub: "Privat" },
+                        ].map((opt) => {
+                          const active = diaryVisibility === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => setDiaryVisibility(opt.id)}
+                              className={`rounded-xl border px-3 py-2.5 text-left transition-colors duration-200 ${
+                                active
+                                  ? "border-[#D9462F] bg-[#FDF1EE]"
+                                  : "border-[#E4DBC8] bg-white hover:border-[#1E1B18]"
+                              }`}
+                            >
+                              <span className={`block text-xs font-extrabold ${active ? "text-[#D9462F]" : "text-[#1E1B18]"}`}>
+                                {opt.label}
+                              </span>
+                              <span className="mt-0.5 block text-[10px] text-[#78716C]">{opt.sub}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <PhotoPicker photos={logPhotos} max={5} onAdd={addPhotos} onRemove={removePhoto} label="Foto" index="04" />
+                  </div>
                 </>
               )}
             </div>
 
-            {/* Sticky Footer */}
-            <div className="border-t border-[#EFE7D8] bg-white px-5 py-3.5">
+            <div className="flex items-center justify-between gap-4 border-t border-[#EFE7D8] bg-white px-5 py-4 sm:px-7">
+              <p className="hidden min-w-0 flex-1 truncate text-xs text-[#78716C] sm:block">
+                {logMode === "review"
+                  ? logSelectedResto
+                    ? `Review untuk ${logSelectedResto.name}`
+                    : "Pilih restoran dulu"
+                  : `Terlihat oleh: ${
+                      { friends_only: "teman", public: "semua orang", private: "hanya kamu" }[diaryVisibility] || "teman"
+                    }`}
+              </p>
               <button
                 type="submit"
                 disabled={busy}
-                className="flex h-11 w-full items-center justify-center rounded-full bg-[#D9462F] text-xs font-extrabold text-white transition hover:bg-[#C13A24] disabled:opacity-70"
+                className="flex h-12 w-full items-center justify-center rounded-full bg-[#D9462F] px-8 text-sm font-extrabold text-white hover:bg-[#C13A24] disabled:opacity-70 sm:h-11 sm:w-auto"
               >
                 {busy ? (
                   <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -4580,11 +4720,109 @@ export default function App() {
         </ModalOverlay>
       )}
 
+      {tasteCardOpen && (
+        <ModalOverlay onClose={() => setTasteCardOpen(false)} noPadding maxWidth="max-w-[480px] sm:max-w-[460px]">
+          <div className="flex max-h-[92dvh] flex-col bg-[#FAF6EE]">
+            <div className="flex items-center justify-between px-5 pt-4">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#D9462F]">Taste Card kamu</span>
+              <button
+                type="button"
+                onClick={() => setTasteCardOpen(false)}
+                aria-label="Tutup"
+                className="-mr-2 flex h-10 w-10 items-center justify-center rounded-full text-[#78716C] hover:bg-[#EFE7D8]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 pb-2 pt-3">
+              <TasteTicket
+                archetype={me.archetype}
+                username={me.username}
+                levels={tasteAllLevels}
+                cuisines={meBase.tasteExtra?.cuisines || []}
+                diet={meBase.tasteExtra?.diet || []}
+                budget={meBase.tasteExtra?.budget}
+                dateText={new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 px-5 pb-5 pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setTasteCardOpen(false);
+                  setScreen("taste");
+                }}
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[#D9462F] text-xs font-extrabold text-white hover:bg-[#C13A24]"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit Taste Card
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  shareText(
+                    "Taste Card BiteBox",
+                    `Taste Card-ku di BiteBox: ${me.archetype}. Pedas ${me.tasteLevels.spicy}/5, manis ${me.tasteLevels.sweet}/5, gurih ${me.tasteLevels.savory}/5.`
+                  )
+                }
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full border border-[#D9462F] bg-white text-xs font-extrabold text-[#D9462F] hover:bg-[#FDEEEB]"
+              >
+                <Share2 className="h-3.5 w-3.5" /> Bagikan
+              </button>
+            </div>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {creditsOpen && (
+        <ModalOverlay onClose={() => setCreditsOpen(false)} noPadding maxWidth="max-w-[480px] sm:max-w-[600px]">
+          <div className="flex max-h-[88dvh] flex-col bg-white">
+            <div className="flex items-start justify-between gap-4 border-b border-[#EFE7D8] px-5 py-4 sm:px-6">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#D9462F]">Kredit</p>
+                <h2 className="mt-1 text-xl font-extrabold tracking-tight text-[#1E1B18]">Foto makanan</h2>
+                <p className="mt-1 text-xs text-[#78716C]">
+                  Foto contoh dari Wikimedia Commons. Setiap foto memakai lisensi terbuka yang tertera di bawah.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreditsOpen(false)}
+                aria-label="Tutup"
+                className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#78716C] hover:bg-[#FAF6EE]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <ul className="flex-1 divide-y divide-[#EFE7D8] overflow-y-auto px-5 sm:px-6">
+              {Object.entries(FOOD_CREDITS).map(([slug, c]) => (
+                <li key={slug} className="flex items-center gap-3 py-3">
+                  <img src={`/images/food/${slug}.jpg`} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-extrabold text-[#1E1B18]">{c.title}</p>
+                    <p className="truncate text-[11px] text-[#78716C]">
+                      {c.artist || "Kontributor Wikimedia"} · {c.license}
+                    </p>
+                  </div>
+                  <a
+                    href={c.page}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 text-[11px] font-bold text-[#D9462F] underline"
+                  >
+                    Sumber
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </ModalOverlay>
+      )}
+
       {/* ================================================================== */}
       {/* MODAL: CONNECTIONS (FOLLOWERS | FOLLOWING | MUTUALS — FIGMA)       */}
       {/* ================================================================== */}
       {connectionsModalOpen && (
-        <ModalOverlay onClose={() => setConnectionsModalOpen(false)} noPadding>
+        <ModalOverlay onClose={() => setConnectionsModalOpen(false)} noPadding maxWidth="max-w-[480px] sm:max-w-[560px]">
           <div className="flex max-h-[88dvh] flex-col bg-[#FAF6EE]">
             <div className="border-b border-[#EFE7D8] bg-white px-4 pt-4 pb-3">
               <div className="flex items-center justify-between">
@@ -4944,7 +5182,7 @@ export default function App() {
       {/* MODAL: VENUE HUB (DETAIL RESTORAN + MENU LEADERBOARD)              */}
       {/* ================================================================== */}
       {selectedRestaurant && (
-        <ModalOverlay onClose={() => setSelectedRestaurant(null)} noPadding>
+        <ModalOverlay onClose={() => setSelectedRestaurant(null)} noPadding maxWidth="max-w-[480px] sm:max-w-[640px] lg:max-w-[780px]">
           <div className="flex max-h-[88dvh] flex-col bg-white">
             <div className="relative h-44 w-full shrink-0">
               <img
@@ -4995,6 +5233,9 @@ export default function App() {
                         className="flex items-center justify-between rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] px-3.5 py-2.5"
                       >
                         <div className="flex items-center gap-2.5">
+                          {dishImage(dish.name) ? (
+                            <img src={dishImage(dish.name)} alt={dish.name} loading="lazy" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+                          ) : null}
                           <span className="text-xs font-extrabold text-[#D9462F]">#{i + 1}</span>
                           <div>
                             <p className="text-xs font-extrabold text-[#1E1B18]">{dish.name}</p>
@@ -5046,7 +5287,7 @@ export default function App() {
       {/* MODAL: DIARY THREAD DETAIL                                         */}
       {/* ================================================================== */}
       {activeDiaryThread && (
-        <ModalOverlay onClose={() => setActiveDiaryThread(null)} noPadding>
+        <ModalOverlay onClose={() => setActiveDiaryThread(null)} noPadding maxWidth="max-w-[480px] sm:max-w-[700px] lg:max-w-[860px]">
           <div className="flex max-h-[88dvh] flex-col bg-[#FAF6EE]">
             <div className="flex items-center justify-between border-b border-[#EFE7D8] bg-white px-4 py-3">
               <button
@@ -5170,7 +5411,7 @@ export default function App() {
       {/* MODAL: EDIT PROFILE                                                */}
       {/* ================================================================== */}
       {editProfileOpen && (
-        <ModalOverlay onClose={() => setEditProfileOpen(false)}>
+        <ModalOverlay onClose={() => setEditProfileOpen(false)} maxWidth="max-w-[480px] sm:max-w-[560px]">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-extrabold text-[#1E1B18]">Edit Profile</h2>
             <button
@@ -5332,13 +5573,22 @@ export default function App() {
                 </button>
               )}
               <div className="flex items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setPrivacyOpen(true)}
-                  className="h-11 px-2 text-xs font-bold text-[#78716C] underline"
-                >
-                  Kebijakan Privasi
-                </button>
+                <span className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setPrivacyOpen(true)}
+                    className="h-11 px-2 text-xs font-bold text-[#78716C] underline"
+                  >
+                    Kebijakan Privasi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreditsOpen(true)}
+                    className="h-11 px-2 text-xs font-bold text-[#78716C] underline"
+                  >
+                    Kredit foto
+                  </button>
+                </span>
                 <button
                   type="button"
                   onClick={() => {

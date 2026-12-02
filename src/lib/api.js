@@ -1,4 +1,5 @@
 // Lapisan data BiteBox: semua panggilan Supabase dan pemetaan baris database -> bentuk data yang dipakai UI.
+import { placeImage, dishImage, diaryStockImages, isStockUrl } from "./foodImages";
 import { supabase } from "./supabase";
 
 const TECH_DOMAIN = "users.bitebox.app";
@@ -109,8 +110,7 @@ const AVATAR_HEX = ["E8B849/1E1B18", "627550/FFFFFF", "8C6D46/FFFFFF", "3B82A6/F
 const hashIdx = (s, n) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
 
 export const initialsOf = (name) => (name || "U").trim().slice(0, 2).toUpperCase();
-export const DEFAULT_COVER =
-  "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1000&q=80";
+export const DEFAULT_COVER = "/images/food/cover-default.jpg";
 // Placeholder lokal (data URI): tanpa request jaringan, aman untuk 1.700+ kartu restoran.
 const placeholder = (w, h, text) => {
   const letter = (String(text || "B").trim()[0] || "B").toUpperCase().replace(/[<>&"']/g, "B");
@@ -202,7 +202,9 @@ export function mapRestaurant(r, dishesByResto = {}) {
     phone: r.phone,
     website: r.website,
     source: r.source,
-    image: r.image_path ? publicUrl("restaurant-photos", r.image_path) : placeholder(800, 500, r.name),
+    image: r.image_path
+      ? publicUrl("restaurant-photos", r.image_path)
+      : placeImage(`${r.category || ""} ${r.name || ""} ${r.osm_cuisine || ""}`, r.id) || placeholder(800, 500, r.name),
     signatureDishes: (dishesByResto[r.id] || []).sort((a, b) => b.votes - a.votes || b.rating - a.rating).slice(0, 5),
   };
 }
@@ -302,6 +304,12 @@ export function mapReview(rv, ctx) {
   const author = ctx.profilesByUid[rv.user_id];
   const resto = ctx.restaurantsById[rv.restaurant_id];
   const likes = ctx.reviewLikes[rv.id] || [];
+  const paths = reviewPaths(rv);
+  const dishName = rv.dish_name || rv.ordered_dishes?.[0] || "Menu Pilihan";
+  // Foto contoh (URL stok dari data dummy) diganti foto yang sesuai nama hidangannya.
+  const stockOnly = paths.length > 0 && paths.every(isStockUrl);
+  const stockImg = stockOnly ? dishImage(dishName) || resto?.image || "" : "";
+  const images = stockOnly ? (stockImg ? [stockImg] : []) : paths.map((pth) => publicUrl("review-photos", pth));
   return {
     id: rv.id,
     authorId: rv.user_id === ctx.selfId ? "me" : rv.user_id,
@@ -312,7 +320,7 @@ export function mapReview(rv, ctx) {
     restaurantId: rv.restaurant_id,
     restaurantName: resto?.name || "Tempat",
     area: (resto?.area || "").split(",")[0],
-    dishName: rv.dish_name || rv.ordered_dishes?.[0] || "Menu Pilihan",
+    dishName,
     orderedDishes: rv.ordered_dishes || [],
     rating: Number(rv.rating),
     date: fmtDate(rv.created_at),
@@ -320,8 +328,9 @@ export function mapReview(rv, ctx) {
     text: rv.text,
     tags: rv.tags || [],
     imagePaths: reviewPaths(rv),
-    images: reviewPaths(rv).map((pth) => publicUrl("review-photos", pth)),
-    image: reviewPaths(rv).length ? publicUrl("review-photos", reviewPaths(rv)[0]) : resto?.image || "",
+    images,
+    photoless: paths.length === 0,
+    image: images[0] || resto?.image || "",
     imagePath: reviewPaths(rv)[0] || null,
     likes: likes.length,
     liked: likes.includes(ctx.selfId),
@@ -333,6 +342,10 @@ export function mapReview(rv, ctx) {
 export function mapDiary(d, ctx, imgResolver) {
   const author = ctx.profilesByUid[d.user_id];
   const likes = ctx.diaryLikes[d.id] || [];
+  const rawImgs = d.images || [];
+  const placeNames = (d.tagged_restaurant_ids || []).map((id) => ctx.restaurantsById[id]).filter(Boolean).map((r) => `${r.category} ${r.name}`);
+  const stockOnly = rawImgs.length > 0 && rawImgs.every(isStockUrl);
+  const stockImgs = stockOnly ? diaryStockImages(d.title, d.text, placeNames, d.id, rawImgs.length) : [];
   return {
     id: d.id,
     authorId: d.user_id === ctx.selfId ? "me" : d.user_id,
@@ -345,8 +358,8 @@ export function mapDiary(d, ctx, imgResolver) {
     title: d.title,
     text: d.text,
     taggedPlaces: (d.tagged_restaurant_ids || []).map((id) => ctx.restaurantsById[id]?.name).filter(Boolean),
-    images: (d.images || []).map(imgResolver).filter(Boolean),
-    imageItems: (d.images || []).map((path) => ({ path, url: imgResolver(path) })),
+    images: stockOnly ? stockImgs : rawImgs.map(imgResolver).filter(Boolean),
+    imageItems: rawImgs.map((path, i) => ({ path, url: stockOnly ? stockImgs[i] || imgResolver(path) : imgResolver(path) })),
     curatedCards: d.curated_cards || undefined,
     visibility: d.visibility,
     likes: likes.length,
@@ -499,14 +512,17 @@ export async function updateProfile(uid, { displayName, username, bio, location,
   );
 }
 
-export async function saveTaste(uid, levels) {
-  const tags = Object.entries(levels)
-    .filter(([, v]) => v >= 4)
-    .map(([k]) => DIM_LABEL[k]);
+export async function saveTaste(uid, levels, extra = {}) {
+  const tags = [
+    ...Object.entries(levels)
+      .filter(([, v]) => v >= 4)
+      .map(([k]) => DIM_LABEL[k]),
+    ...(Array.isArray(extra.cuisines) ? extra.cuisines.slice(0, 8) : []),
+  ];
   return must(
     supabase
       .from("taste_profiles")
-      .upsert({ user_id: uid, tags, scores: levels, updated_at: new Date().toISOString() })
+      .upsert({ user_id: uid, tags, scores: { ...extra, ...levels }, updated_at: new Date().toISOString() })
       .select()
       .single()
   );
