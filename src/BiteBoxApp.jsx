@@ -883,8 +883,12 @@ export default function App() {
     return profilesRaw.map((u) => {
       const sc = tasteByUid[u.id]?.scores;
       const lv =
-        sc && sc.spicy != null && sc.sweet != null && sc.savory != null
-          ? { spicy: sc.spicy, sweet: sc.sweet, savory: sc.savory }
+        sc && (sc.spicy != null || sc.sweet != null || sc.savory != null)
+          ? {
+              spicy: Number(sc.spicy ?? 3),
+              sweet: Number(sc.sweet ?? 3),
+              savory: Number(sc.savory ?? 3),
+            }
           : null;
       const theirs = reviews.filter((r) => r.authorId === u.id);
       const base = {
@@ -921,11 +925,82 @@ export default function App() {
     () => allUsers.filter((u) => u.followsMe && followingUserIds.includes(u.id)),
     [allUsers, followingUserIds]
   );
-  const twinUsers = useMemo(() => users.filter((u) => u.matchScore != null), [users]);
+  const twinUsers = useMemo(
+    () => users.filter((u) => u.matchScore != null).sort((a, b) => b.matchScore - a.matchScore),
+    [users]
+  );
+  const tasteCircleUsers = useMemo(
+    () =>
+      [...mutualUsers].sort((a, b) => {
+        if (a.matchScore != null && b.matchScore != null) return b.matchScore - a.matchScore;
+        if (a.matchScore != null) return -1;
+        if (b.matchScore != null) return 1;
+        return a.displayName.localeCompare(b.displayName);
+      }),
+    [mutualUsers]
+  );
 
   useEffect(() => {
     if (ctxRef.current) ctxRef.current.restaurantsById = restaurantsById;
   }, [restaurantsById]);
+
+  const applySocialData = useCallback((uid, social) => {
+    const baseList = social.profiles.map((p) => api.mapProfileBase(p, social.statsByUid[p.id], uid));
+    const profilesByUid = Object.fromEntries(social.profiles.map((p, i) => [p.id, baseList[i]]));
+    if (ctxRef.current) ctxRef.current.profilesByUid = profilesByUid;
+    const selfBase = profilesByUid[uid];
+    const sc = social.tasteByUid[uid]?.scores;
+    const hasTaste = !!(sc && (sc.spicy != null || sc.sweet != null || sc.savory != null));
+
+    setProfilesRaw(baseList.filter((p) => p.uid !== uid));
+    setTasteByUid(social.tasteByUid);
+    setFollowingUserIds(social.following);
+    setFollowerUserIds(social.followers);
+    if (selfBase) {
+      setMe((prev) => ({
+        ...prev,
+        ...selfBase,
+        coverImage: selfBase.coverImage,
+        tasteLevels: hasTaste
+          ? {
+              spicy: Number(sc.spicy ?? 3),
+              sweet: Number(sc.sweet ?? 3),
+              savory: Number(sc.savory ?? 3),
+            }
+          : { ...api.DEFAULT_TASTE },
+        tasteExtra: hasTaste
+          ? {
+              sour: sc.sour,
+              spice: sc.spice,
+              cuisines: Array.isArray(sc.cuisines) ? sc.cuisines : [],
+              diet: Array.isArray(sc.diet) ? sc.diet : [],
+              allergies: Array.isArray(sc.allergies) ? sc.allergies : [],
+              budget: sc.budget,
+            }
+          : {},
+        hasTaste,
+      }));
+    }
+    return { profilesByUid, hasTaste };
+  }, []);
+
+  const refreshSocialAndPlans = useCallback(
+    async (uid, { withPlans = true } = {}) => {
+      if (!uid) return;
+      const [social, planEntries] = await Promise.all([
+        api.loadSocial(uid),
+        withPlans ? api.loadPlans() : Promise.resolve(null),
+      ]);
+      if (!ctxRef.current || ctxRef.current.selfId !== uid) return;
+      applySocialData(uid, social);
+      if (planEntries) {
+        const plans = planEntries.map((e) => api.mapPlan(e, uid));
+        setGroupPlans(plans);
+        setActivePlanId((cur) => (cur && plans.some((p) => p.id === cur) ? cur : plans[0]?.id || null));
+      }
+    },
+    [applySocialData]
+  );
 
   // --- LOAD DATA ---
   const loadAll = useCallback(async (uid, { initial = false } = {}) => {
@@ -938,26 +1013,19 @@ export default function App() {
         api.loadPlans(),
         api.loadWishlist(uid),
       ]);
-      const baseList = social.profiles.map((p) => api.mapProfileBase(p, social.statsByUid[p.id], uid));
-      const profilesByUid = Object.fromEntries(social.profiles.map((p, i) => [p.id, baseList[i]]));
       const byId = Object.fromEntries(restos.map((r) => [r.id, r]));
       const ctx = {
         selfId: uid,
-        profilesByUid,
+        profilesByUid: {},
         restaurantsById: byId,
         reviewLikes: content.reviewLikes,
         diaryLikes: content.diaryLikes,
       };
       ctxRef.current = ctx;
-      const selfBase = profilesByUid[uid];
-      const sc = social.tasteByUid[uid]?.scores;
-      const hasTaste = !!(sc && sc.spicy != null);
+      const { profilesByUid, hasTaste } = applySocialData(uid, social);
+      ctx.profilesByUid = profilesByUid;
 
       setRestaurants(restos);
-      setProfilesRaw(baseList.filter((p) => p.uid !== uid));
-      setTasteByUid(social.tasteByUid);
-      setFollowingUserIds(social.following);
-      setFollowerUserIds(social.followers);
       setReviews(content.reviews.map((r) => api.mapReview(r, ctx)));
       setDiaries(content.diaries.map((d) => api.mapDiary(d, ctx, content.imgResolver)));
       const grouped = {};
@@ -979,25 +1047,6 @@ export default function App() {
           note: it.note || "",
         }))
       );
-      setMe((prev) => ({
-        ...prev,
-        ...selfBase,
-        coverImage: selfBase.coverImage,
-        tasteLevels: hasTaste
-          ? { spicy: sc.spicy, sweet: sc.sweet, savory: sc.savory }
-          : { ...api.DEFAULT_TASTE },
-        tasteExtra: hasTaste
-          ? {
-              sour: sc.sour,
-              spice: sc.spice,
-              cuisines: Array.isArray(sc.cuisines) ? sc.cuisines : [],
-              diet: Array.isArray(sc.diet) ? sc.diet : [],
-              allergies: Array.isArray(sc.allergies) ? sc.allergies : [],
-              budget: sc.budget,
-            }
-          : {},
-        hasTaste,
-      }));
       setDataState("idle");
       if (initial) setScreen(hasTaste ? "app" : "taste");
     } catch (e) {
@@ -1006,7 +1055,7 @@ export default function App() {
       if (initial) setScreen("app");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [applySocialData]);
 
   // --- SESI LOGIN ---
   useEffect(() => {
@@ -1024,6 +1073,21 @@ export default function App() {
       alive = false;
     };
   }, [loadAll]);
+
+  // --- SINKRONISASI SOSIAL & RENCANA SAAT MASUK BLEND / KONEKSI / PROFIL ---
+  useEffect(() => {
+    const uid = meBase.uid;
+    if (!uid || activeTab !== "Blend") return undefined;
+    refreshSocialAndPlans(uid, { withPlans: true }).catch(() => {});
+    return undefined;
+  }, [activeTab, blendMode, meBase.uid, refreshSocialAndPlans]);
+
+  useEffect(() => {
+    const uid = meBase.uid;
+    if (!uid || (!connectionsModalOpen && !viewingUserId)) return undefined;
+    refreshSocialAndPlans(uid, { withPlans: false }).catch(() => {});
+    return undefined;
+  }, [connectionsModalOpen, viewingUserId, meBase.uid, refreshSocialAndPlans]);
 
   // --- REALTIME: vote grup & balasan ---
   useEffect(() => {
@@ -1286,6 +1350,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await api.signOut();
+    ctxRef.current = null;
     setRestaurants([]);
     setProfilesRaw([]);
     setTasteByUid({});
@@ -1297,6 +1362,7 @@ export default function App() {
     setWantToEatList([]);
     setGroupPlans([]);
     setActivePlanId(null);
+    setSelectedTwinId(null);
     setSelectedRestaurant(null);
     setViewingUserId(null);
     setActiveTab("Feed");
@@ -1368,6 +1434,7 @@ export default function App() {
         );
         showToast(`Sekarang mengikuti ${userObj.displayName}`);
       }
+      await refreshSocialAndPlans(uid, { withPlans: false }).catch(() => {});
     } catch (e) {
       failToast(e, "Gagal memperbarui follow.");
     }
@@ -1853,7 +1920,17 @@ export default function App() {
 
   // --- BLEND HELPERS ---
   const activePlan = groupPlans.find((p) => p.id === activePlanId) || groupPlans[0];
-  const selectedTwin = twinUsers.find((u) => u.id === selectedTwinId) || twinUsers[0];
+  const requestedTwin = selectedTwinId ? allUsers.find((u) => u.id === selectedTwinId) || null : null;
+  const requestedTwinReady = requestedTwin ? twinUsers.find((u) => u.id === requestedTwin.id) || null : null;
+  const selectedTwin = requestedTwin ? requestedTwinReady : twinUsers[0] || null;
+  const twinMismatchReason =
+    requestedTwin && !requestedTwinReady
+      ? !meBase.hasTaste
+        ? "need_my_taste"
+        : !(followingUserIds.includes(requestedTwin.id) && requestedTwin.followsMe)
+          ? "not_mutual"
+          : "need_their_taste"
+      : null;
 
   const handleVoteRestaurant = async (restaurantId) => {
     if (!activePlan) return;
@@ -1915,14 +1992,21 @@ export default function App() {
     // titik temu selera: hanya dari taste yang boleh dibaca & dibagikan
     let commonGround = "Gurih, pedas sedang, dan tempat santai buat ngobrol";
     if (newPlanShareTaste) {
-      const lvls = [meBase.tasteLevels, ...memberUids.map((id) => allUsers.find((u) => u.id === id)?.tasteLevels).filter(Boolean)];
-      const avg = (k) => lvls.reduce((sum, l) => sum + l[k], 0) / lvls.length;
-      const parts = [];
-      if (avg("savory") >= 3.5) parts.push("gurih");
-      if (avg("spicy") >= 3.5) parts.push("pedas");
-      else if (avg("spicy") <= 2) parts.push("tidak terlalu pedas");
-      if (avg("sweet") >= 3.5) parts.push("manis");
-      commonGround = parts.length ? `Selera grup: ${parts.join(", ")}` : "Selera grup beragam, pilih tempat yang santai";
+      const lvls = [
+        ...(meBase.hasTaste ? [meBase.tasteLevels] : []),
+        ...memberUids.map((id) => allUsers.find((u) => u.id === id)?.tasteLevels).filter(Boolean),
+      ];
+      if (lvls.length) {
+        const avg = (k) => lvls.reduce((sum, l) => sum + l[k], 0) / lvls.length;
+        const parts = [];
+        if (avg("savory") >= 3.5) parts.push("gurih");
+        if (avg("spicy") >= 3.5) parts.push("pedas");
+        else if (avg("spicy") <= 2) parts.push("tidak terlalu pedas");
+        if (avg("sweet") >= 3.5) parts.push("manis");
+        commonGround = parts.length ? `Selera grup: ${parts.join(", ")}` : "Selera grup beragam, pilih tempat yang santai";
+      } else {
+        commonGround = "Selera grup beragam, pilih tempat yang santai";
+      }
     }
     setBusy(true);
     try {
@@ -1938,6 +2022,7 @@ export default function App() {
       const entries = await api.loadPlans();
       setGroupPlans(entries.map((en) => api.mapPlan(en, meBase.uid)));
       setActivePlanId(planId);
+      setSuggestRestoOpen(false);
       setGroupStep("vote");
       showToast("Grup makan bareng dibuat");
     } catch (err) {
@@ -3137,6 +3222,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       if (nav.id === "Profil") setViewingUserId(null);
+                      if (nav.id === "Blend" && activeTab !== "Blend") setSelectedTwinId(null);
                       setActiveTab(nav.id);
                     }}
                     className={`flex h-11 w-full items-center gap-3 rounded-xl px-3.5 text-sm font-bold transition ${
@@ -3397,6 +3483,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        setSelectedTwinId(null);
                         setBlendMode("twin");
                         setActiveTab("Blend");
                       }}
@@ -3406,31 +3493,39 @@ export default function App() {
                     </button>
                   </div>
                   <div className="mt-3 space-y-2.5">
-                    {twinUsers.slice(0, 3).map((u) => (
-                      <div key={u.id} className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openUserProfile(u)}
-                          className="flex min-w-0 items-center gap-2.5 text-left group"
-                        >
-                          <UserAvatar
-                            src={u.avatar}
-                            fallback={u.avatarFallback}
-                            alt={u.displayName}
-                            sizeClass="h-9 w-9"
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-extrabold text-[#1E1B18] group-hover:text-[#D9462F]">
-                              {u.displayName}
-                            </p>
-                            <p className="truncate text-[10px] text-[#78716C]">{u.tasteBadge}</p>
-                          </div>
-                        </button>
-                        <span className="rounded-full bg-[#EEF6F0] px-2 py-0.5 text-[11px] font-extrabold text-[#3D7A5E]">
-                          {u.matchScore}%
-                        </span>
-                      </div>
-                    ))}
+                    {twinUsers.length === 0 ? (
+                      <p className="text-xs leading-relaxed text-[#78716C]">
+                        {!meBase.hasTaste
+                          ? "Atur Taste Profile dulu untuk melihat skor kecocokan."
+                          : "Saling follow teman yang punya Taste Profile untuk lihat Food Twin."}
+                      </p>
+                    ) : (
+                      twinUsers.slice(0, 3).map((u) => (
+                        <div key={u.id} className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openUserProfile(u)}
+                            className="flex min-w-0 items-center gap-2.5 text-left group"
+                          >
+                            <UserAvatar
+                              src={u.avatar}
+                              fallback={u.avatarFallback}
+                              alt={u.displayName}
+                              sizeClass="h-9 w-9"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-extrabold text-[#1E1B18] group-hover:text-[#D9462F]">
+                                {u.displayName}
+                              </p>
+                              <p className="truncate text-[10px] text-[#78716C]">{u.tasteBadge}</p>
+                            </div>
+                          </button>
+                          <span className="rounded-full bg-[#EEF6F0] px-2 py-0.5 text-[11px] font-extrabold text-[#3D7A5E]">
+                            {u.matchScore}%
+                          </span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </div>
@@ -3750,7 +3845,10 @@ export default function App() {
 
                       <button
                         type="button"
-                        onClick={() => setGroupStep("create")}
+                        onClick={() => {
+                          setNewPlanMembers([]);
+                          setGroupStep("create");
+                        }}
                         className="flex h-12 w-full items-center justify-between rounded-2xl border border-[#EFE7D8] bg-white px-4 text-xs font-extrabold text-[#1E1B18] hover:border-[#D9462F]"
                       >
                         <span>Buat rencana baru bareng teman</span>
@@ -3760,99 +3858,125 @@ export default function App() {
                       {/* Rencana Makan Aktif */}
                       <section className="space-y-3">
                         <h3 className="text-sm font-extrabold text-[#1E1B18]">Rencana makanmu</h3>
-                        {groupPlans.map((plan) => {
-                          const totalVotes = plan.options.reduce((acc, o) => acc + o.votes.length, 0);
-                          const totalMembers = plan.memberIds.length + 1;
-                          const pct = Math.min(100, Math.round((totalVotes / totalMembers) * 100));
-                          return (
-                            <div
-                              key={plan.id}
-                              className="rounded-2xl border border-[#EFE7D8] bg-white p-4 space-y-3"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <span className="rounded-full bg-[#FDEEEB] px-2.5 py-0.5 text-[10px] font-extrabold text-[#D9462F]">
-                                    VOTING AKTIF
-                                  </span>
-                                  <h4 className="mt-1.5 text-base font-extrabold text-[#1E1B18]">
-                                    {plan.title}
-                                  </h4>
-                                  <p className="text-xs text-[#78716C]">
-                                    {plan.dateTime} · {plan.area}
-                                  </p>
+                        {groupPlans.length === 0 ? (
+                          <div className="rounded-2xl border border-[#EFE7D8] bg-white p-4 text-xs leading-relaxed text-[#78716C]">
+                            Belum ada rencana makan bareng. Buat rencana baru lalu pilih teman mutualmu untuk voting tempat.
+                          </div>
+                        ) : (
+                          groupPlans.map((plan) => {
+                            const totalVotes = plan.options.reduce((acc, o) => acc + o.votes.length, 0);
+                            const totalMembers = plan.memberIds.length + 1;
+                            const pct = Math.min(100, Math.round((totalVotes / totalMembers) * 100));
+                            return (
+                              <div
+                                key={plan.id}
+                                className="rounded-2xl border border-[#EFE7D8] bg-white p-4 space-y-3"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <span className="rounded-full bg-[#FDEEEB] px-2.5 py-0.5 text-[10px] font-extrabold text-[#D9462F]">
+                                      VOTING AKTIF
+                                    </span>
+                                    <h4 className="mt-1.5 text-base font-extrabold text-[#1E1B18]">
+                                      {plan.title}
+                                    </h4>
+                                    <p className="text-xs text-[#78716C]">
+                                      {plan.dateTime} · {plan.area}
+                                    </p>
+                                  </div>
+                                  <span className="text-xs font-extrabold text-[#D9462F]">{pct}%</span>
                                 </div>
-                                <span className="text-xs font-extrabold text-[#D9462F]">{pct}%</span>
+                                <div className="h-2 w-full overflow-hidden rounded-full bg-[#FAF6EE]">
+                                  <div
+                                    className="h-full rounded-full bg-[#D9462F]"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActivePlanId(plan.id);
+                                      setSuggestRestoOpen(false);
+                                      setGroupStep("vote");
+                                    }}
+                                    className="h-11 rounded-full bg-[#D9462F] text-xs font-extrabold text-white hover:bg-[#C13A24]"
+                                  >
+                                    Lanjutkan voting
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActivePlanId(plan.id);
+                                      setGroupStep("result");
+                                    }}
+                                    className="h-11 rounded-full border border-[#EFE7D8] bg-[#FAF6EE] text-xs font-extrabold text-[#1E1B18]"
+                                  >
+                                    Lihat hasil
+                                  </button>
+                                </div>
                               </div>
-                              <div className="h-2 w-full overflow-hidden rounded-full bg-[#FAF6EE]">
-                                <div
-                                  className="h-full rounded-full bg-[#D9462F]"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                              <div className="grid grid-cols-2 gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActivePlanId(plan.id);
-                                    setGroupStep("vote");
-                                  }}
-                                  className="h-11 rounded-full bg-[#D9462F] text-xs font-extrabold text-white hover:bg-[#C13A24]"
-                                >
-                                  Lanjutkan voting
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActivePlanId(plan.id);
-                                    setGroupStep("result");
-                                  }}
-                                  className="h-11 rounded-full border border-[#EFE7D8] bg-[#FAF6EE] text-xs font-extrabold text-[#1E1B18]"
-                                >
-                                  Lihat hasil
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          })
+                        )}
                       </section>
 
                       {/* Taste Circle */}
                       <section className="space-y-2.5">
                         <h3 className="text-sm font-extrabold text-[#1E1B18]">Taste circle kamu</h3>
-                        <div className="divide-y divide-[#EFE7D8] rounded-2xl border border-[#EFE7D8] bg-white px-4">
-                          {twinUsers.slice(0, 3).map((u) => (
-                            <div key={u.id} className="flex items-center justify-between py-3">
-                              <button
-                                type="button"
-                                onClick={() => openUserProfile(u)}
-                                className="flex items-center gap-3 text-left"
-                              >
-                                <UserAvatar
-                                  src={u.avatar}
-                                  fallback={u.avatarFallback}
-                                  alt={u.displayName}
-                                  sizeClass="h-10 w-10"
-                                />
-                                <div>
-                                  <p className="text-xs font-extrabold text-[#1E1B18]">
-                                    {u.displayName}
-                                  </p>
-                                  <p className="text-[11px] text-[#78716C]">{u.tasteBadge}</p>
-                                </div>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setNewPlanMembers([u.id]);
-                                  setGroupStep("create");
-                                }}
-                                className="h-9 rounded-full px-3 text-xs font-extrabold text-[#D9462F] hover:bg-[#FDEEEB]"
-                              >
-                                Ajak
-                              </button>
-                            </div>
-                          ))}
-                        </div>
+                        {tasteCircleUsers.length === 0 ? (
+                          <div className="rounded-2xl border border-[#EFE7D8] bg-white p-4 text-center space-y-2.5">
+                            <p className="text-xs leading-relaxed text-[#78716C]">
+                              {users.length > 0
+                                ? "Kamu baru terhubung satu arah. Ajak temanmu saling follow (mutual) agar bisa makan bareng."
+                                : "Belum ada teman mutual. Cari dan saling follow temanmu dulu untuk mulai makan bareng."}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => openConnectionsModal(users.length > 0 ? "followers" : "mutuals")}
+                              className="inline-flex h-9 items-center justify-center rounded-full border border-[#D9462F] px-4 text-xs font-extrabold text-[#D9462F] hover:bg-[#FDEEEB]"
+                            >
+                              {users.length > 0 ? "Lihat koneksi" : "Cari teman"}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-[#EFE7D8] rounded-2xl border border-[#EFE7D8] bg-white px-4">
+                            {tasteCircleUsers.slice(0, 3).map((u) => (
+                              <div key={u.id} className="flex items-center justify-between py-3">
+                                <button
+                                  type="button"
+                                  onClick={() => openUserProfile(u)}
+                                  className="flex items-center gap-3 text-left"
+                                >
+                                  <UserAvatar
+                                    src={u.avatar}
+                                    fallback={u.avatarFallback}
+                                    alt={u.displayName}
+                                    sizeClass="h-10 w-10"
+                                  />
+                                  <div>
+                                    <p className="text-xs font-extrabold text-[#1E1B18]">
+                                      {u.displayName}
+                                    </p>
+                                    <p className="text-[11px] text-[#78716C]">
+                                      {u.matchScore != null ? `${u.matchScore}% cocok · ${u.tasteBadge}` : u.tasteBadge}
+                                    </p>
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNewPlanMembers([u.id]);
+                                    setGroupStep("create");
+                                  }}
+                                  className="h-9 rounded-full px-3 text-xs font-extrabold text-[#D9462F] hover:bg-[#FDEEEB]"
+                                >
+                                  Ajak
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </section>
                     </>
                   )}
@@ -3901,48 +4025,74 @@ export default function App() {
                       </div>
 
                       <div className="space-y-2">
-                        <p className="text-xs font-extrabold text-[#1E1B18]">Pilih teman</p>
-                        {mutualUsers.slice(0, 8).map((u) => {
-                          const selected = newPlanMembers.includes(u.id);
-                          return (
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-extrabold text-[#1E1B18]">Pilih teman</p>
+                          <span className="text-[11px] font-bold text-[#78716C]">
+                            {newPlanMembers.filter((id) => mutualUsers.some((u) => u.id === id)).length} dipilih
+                          </span>
+                        </div>
+                        {tasteCircleUsers.length === 0 ? (
+                          <div className="rounded-xl border border-[#EFE7D8] bg-[#FAF6EE] p-4 text-center space-y-2.5">
+                            <p className="text-xs leading-relaxed text-[#78716C]">
+                              {users.length > 0
+                                ? "Hanya teman yang saling follow (mutual) yang bisa diajak makan bareng."
+                                : "Kamu belum punya teman mutual. Saling follow dulu dengan temanmu untuk membuat grup."}
+                            </p>
                             <button
-                              key={u.id}
                               type="button"
-                              onClick={() =>
-                                setNewPlanMembers((prev) =>
-                                  selected ? prev.filter((id) => id !== u.id) : [...prev, u.id]
-                                )
-                              }
-                              className={`flex min-h-[52px] w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
-                                selected
-                                  ? "border-[#D9462F] bg-[#FDEEEB]/50"
-                                  : "border-[#EFE7D8] bg-white"
-                              }`}
+                              onClick={() => openConnectionsModal("followers")}
+                              className="inline-flex h-9 items-center justify-center rounded-full border border-[#D9462F] bg-white px-4 text-xs font-extrabold text-[#D9462F] hover:bg-[#FDEEEB]"
                             >
-                              <div className="flex items-center gap-2.5">
-                                <UserAvatar
-                                  src={u.avatar}
-                                  fallback={u.avatarFallback}
-                                  alt={u.displayName}
-                                  sizeClass="h-9 w-9"
-                                />
-                                <div>
-                                  <p className="text-xs font-extrabold text-[#1E1B18]">
-                                    {u.displayName}
-                                  </p>
-                                  <p className="text-[11px] text-[#78716C]">{u.tasteBadge}</p>
-                                </div>
-                              </div>
-                              <span
-                                className={`flex h-6 w-6 items-center justify-center rounded-md ${
-                                  selected ? "bg-[#D9462F] text-white" : "border border-[#D6CFC2]"
-                                }`}
-                              >
-                                {selected && <Check className="h-3.5 w-3.5" />}
-                              </span>
+                              Buka daftar teman
                             </button>
-                          );
-                        })}
+                          </div>
+                        ) : (
+                          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                            {tasteCircleUsers.map((u) => {
+                              const selected = newPlanMembers.includes(u.id);
+                              return (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setNewPlanMembers((prev) =>
+                                      selected ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                                    )
+                                  }
+                                  className={`flex min-h-[52px] w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                                    selected
+                                      ? "border-[#D9462F] bg-[#FDEEEB]/50"
+                                      : "border-[#EFE7D8] bg-white"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <UserAvatar
+                                      src={u.avatar}
+                                      fallback={u.avatarFallback}
+                                      alt={u.displayName}
+                                      sizeClass="h-9 w-9"
+                                    />
+                                    <div>
+                                      <p className="text-xs font-extrabold text-[#1E1B18]">
+                                        {u.displayName}
+                                      </p>
+                                      <p className="text-[11px] text-[#78716C]">
+                                        {u.matchScore != null ? `${u.matchScore}% cocok · ${u.tasteBadge}` : u.tasteBadge}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`flex h-6 w-6 items-center justify-center rounded-md ${
+                                      selected ? "bg-[#D9462F] text-white" : "border border-[#D6CFC2]"
+                                    }`}
+                                  >
+                                    {selected && <Check className="h-3.5 w-3.5" />}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
 
                       <button
@@ -4028,27 +4178,42 @@ export default function App() {
                         })}
                       </div>
 
-                      {suggestRestoOpen ? (
-                        <div className="rounded-2xl border border-[#EFE7D8] bg-white p-4 space-y-2">
-                          <p className="text-xs font-extrabold text-[#1E1B18]">Usulkan restoran lain</p>
-                          <RestaurantAutocomplete
-                            restaurants={restaurants}
-                            selectedRestaurant={null}
-                            onAddNewRestaurant={handleAddNewRestaurant}
-                            onSelect={(r) => {
-                              if (!r) return;
-                              handleAddPlanOption(r);
-                            }}
-                          />
-                        </div>
+                      {activePlan.creatorUid === meBase.uid ? (
+                        suggestRestoOpen ? (
+                          <div className="rounded-2xl border border-[#EFE7D8] bg-white p-4 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <p className="text-xs font-extrabold text-[#1E1B18]">Usulkan restoran lain</p>
+                              <button
+                                type="button"
+                                onClick={() => setSuggestRestoOpen(false)}
+                                className="text-[11px] font-bold text-[#78716C] hover:text-[#1E1B18]"
+                              >
+                                Tutup
+                              </button>
+                            </div>
+                            <RestaurantAutocomplete
+                              restaurants={restaurants}
+                              selectedRestaurant={null}
+                              onAddNewRestaurant={handleAddNewRestaurant}
+                              onSelect={(r) => {
+                                if (!r) return;
+                                handleAddPlanOption(r);
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setSuggestRestoOpen(true)}
+                            className="h-11 w-full rounded-full border border-[#EFE7D8] bg-white text-xs font-extrabold text-[#D9462F]"
+                          >
+                            + Usulkan restoran lain
+                          </button>
+                        )
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => setSuggestRestoOpen(true)}
-                          className="h-11 w-full rounded-full border border-[#EFE7D8] bg-white text-xs font-extrabold text-[#D9462F]"
-                        >
-                          + Usulkan restoran lain
-                        </button>
+                        <p className="rounded-xl border border-[#EFE7D8] bg-white px-4 py-2.5 text-center text-[11px] text-[#78716C]">
+                          Opsi restoran diatur oleh pembuat rencana. Pilih tempat favoritmu di atas.
+                        </p>
                       )}
 
                       <button
@@ -4084,70 +4249,78 @@ export default function App() {
                           <span className="text-xs font-bold text-[#78716C]">03 / 03</span>
                         </div>
 
-                        <div className="rounded-2xl bg-[#EEF6F0] p-5 border border-[#CFE3D5]">
-                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#3D7A5E]">
-                            PILIHAN BERSAMA
-                          </p>
-                          <h2 className="mt-1 text-xl font-extrabold text-[#1E1B18]">
-                            Satu meja, pilihan bersama.
-                          </h2>
-                          <p className="mt-1 text-xs text-[#57534E]">
-                            {winnerResto.name} mendapat suara terbanyak untuk {activePlan.title}.
-                          </p>
-                        </div>
-
-                        <div className="overflow-hidden rounded-2xl border border-[#EFE7D8] bg-white">
-                          <img
-                            src={winnerResto.image}
-                            alt={winnerResto.name}
-                            className="h-44 w-full object-cover"
-                          />
-                          <div className="p-4">
-                            <h3 className="text-lg font-extrabold text-[#1E1B18]">
-                              {winnerResto.name}
-                            </h3>
-                            <p className="text-xs text-[#78716C]">
-                              {[winnerResto.cuisine, winnerResto.priceRange].filter(Boolean).join(" · ")} · ★ {winnerResto.rating ?? "–"}
-                            </p>
-                            <div className="mt-4 space-y-2">
-                              {sorted.map((o) => {
-                                const r = restaurants.find((item) => item.id === o.restaurantId);
-                                if (!r) return null;
-                                const widthPct = Math.round((o.votes.length / totalVotes) * 100);
-                                return (
-                                  <div key={r.id}>
-                                    <div className="flex justify-between text-xs font-bold">
-                                      <span>{r.name}</span>
-                                      <span className="text-[#D9462F]">{o.votes.length} vote</span>
-                                    </div>
-                                    <div className="mt-1 h-2 rounded-full bg-[#FAF6EE] overflow-hidden">
-                                      <div
-                                        className="h-full rounded-full bg-[#D9462F]"
-                                        style={{ width: `${widthPct}%` }}
-                                      />
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                            <div className="mt-4 grid grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                onClick={() => shareText(activePlan.title, `${activePlan.title} — ${activePlan.dateTime}, ${activePlan.area}\nPilihan sementara: ${winnerResto.name}`)}
-                                className="h-11 rounded-full bg-[#D9462F] text-xs font-extrabold text-white"
-                              >
-                                Bagikan ke grup
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedRestaurant(winnerResto)}
-                                className="h-11 rounded-full border border-[#EFE7D8] bg-[#FAF6EE] text-xs font-extrabold text-[#1E1B18]"
-                              >
-                                Detail restoran
-                              </button>
-                            </div>
+                        {!winnerResto ? (
+                          <div className="rounded-2xl border border-[#EFE7D8] bg-white p-5 text-center text-xs text-[#78716C]">
+                            Belum ada pilihan restoran di rencana ini.
                           </div>
-                        </div>
+                        ) : (
+                          <>
+                            <div className="rounded-2xl bg-[#EEF6F0] p-5 border border-[#CFE3D5]">
+                              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#3D7A5E]">
+                                PILIHAN BERSAMA
+                              </p>
+                              <h2 className="mt-1 text-xl font-extrabold text-[#1E1B18]">
+                                Satu meja, pilihan bersama.
+                              </h2>
+                              <p className="mt-1 text-xs text-[#57534E]">
+                                {winnerResto.name} mendapat suara terbanyak untuk {activePlan.title}.
+                              </p>
+                            </div>
+
+                            <div className="overflow-hidden rounded-2xl border border-[#EFE7D8] bg-white">
+                              <img
+                                src={winnerResto.image}
+                                alt={winnerResto.name}
+                                className="h-44 w-full object-cover"
+                              />
+                              <div className="p-4">
+                                <h3 className="text-lg font-extrabold text-[#1E1B18]">
+                                  {winnerResto.name}
+                                </h3>
+                                <p className="text-xs text-[#78716C]">
+                                  {[winnerResto.cuisine, winnerResto.priceRange].filter(Boolean).join(" · ")} · ★ {winnerResto.rating ?? "–"}
+                                </p>
+                                <div className="mt-4 space-y-2">
+                                  {sorted.map((o) => {
+                                    const r = restaurants.find((item) => item.id === o.restaurantId);
+                                    if (!r) return null;
+                                    const widthPct = Math.round((o.votes.length / totalVotes) * 100);
+                                    return (
+                                      <div key={r.id}>
+                                        <div className="flex justify-between text-xs font-bold">
+                                          <span>{r.name}</span>
+                                          <span className="text-[#D9462F]">{o.votes.length} vote</span>
+                                        </div>
+                                        <div className="mt-1 h-2 rounded-full bg-[#FAF6EE] overflow-hidden">
+                                          <div
+                                            className="h-full rounded-full bg-[#D9462F]"
+                                            style={{ width: `${widthPct}%` }}
+                                          />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                <div className="mt-4 grid grid-cols-2 gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => shareText(activePlan.title, `${activePlan.title} — ${activePlan.dateTime}, ${activePlan.area}\nPilihan sementara: ${winnerResto.name}`)}
+                                    className="h-11 rounded-full bg-[#D9462F] text-xs font-extrabold text-white"
+                                  >
+                                    Bagikan ke grup
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedRestaurant(winnerResto)}
+                                    className="h-11 rounded-full border border-[#EFE7D8] bg-[#FAF6EE] text-xs font-extrabold text-[#1E1B18]"
+                                  >
+                                    Detail restoran
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
                     );
                   })()}
@@ -4158,28 +4331,82 @@ export default function App() {
               {blendMode === "twin" && (
                 <div className="space-y-4">
                   {/* Pilih Partner */}
-                  <HScroll innerClassName="gap-2 pb-1">
-                    {twinUsers.map((u) => (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => setSelectedTwinId(u.id)}
-                        className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs font-bold transition ${
-                          selectedTwin.id === u.id
-                            ? "bg-[#1E1B18] text-white"
-                            : "border border-[#EFE7D8] bg-white text-[#57534E]"
-                        }`}
-                      >
-                        <span>{u.displayName}</span>
-                        <span className="text-[10px] opacity-80">{u.matchScore}%</span>
-                      </button>
-                    ))}
-                  </HScroll>
+                  {twinUsers.length > 0 && (
+                    <HScroll innerClassName="gap-2 pb-1">
+                      {twinUsers.map((u) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => setSelectedTwinId(u.id)}
+                          className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs font-bold transition ${
+                            selectedTwin?.id === u.id
+                              ? "bg-[#1E1B18] text-white"
+                              : "border border-[#EFE7D8] bg-white text-[#57534E]"
+                          }`}
+                        >
+                          <span>{u.displayName}</span>
+                          <span className="text-[10px] opacity-80">{u.matchScore}%</span>
+                        </button>
+                      ))}
+                    </HScroll>
+                  )}
 
                   {!selectedTwin && (
-                    <p className="rounded-2xl border border-[#EFE7D8] bg-white p-5 text-center text-xs text-[#78716C]">
-                      Food Twin muncul setelah kamu mengikuti teman yang sudah mengatur Taste Profile.
-                    </p>
+                    <div className="rounded-2xl border border-[#EFE7D8] bg-white p-5 text-center space-y-3">
+                      <p className="text-xs leading-relaxed text-[#78716C]">
+                        {twinMismatchReason === "need_my_taste" && requestedTwin
+                          ? `Atur Taste Profile-mu dulu supaya skor kecocokan dengan ${requestedTwin.displayName} bisa dihitung.`
+                          : twinMismatchReason === "not_mutual" && requestedTwin
+                            ? `Taste Match dengan ${requestedTwin.displayName} terbuka setelah kalian saling follow (mutual).`
+                            : twinMismatchReason === "need_their_taste" && requestedTwin
+                              ? `${requestedTwin.displayName} belum mengatur Taste Profile-nya.`
+                              : !meBase.hasTaste
+                                ? "Kamu belum mengatur Taste Profile. Atur dulu supaya Food Twin dengan temanmu bisa dihitung."
+                                : mutualUsers.length === 0
+                                  ? users.length > 0
+                                    ? "Kamu baru terhubung satu arah. Food Twin muncul setelah kalian saling follow (mutual) dan sama-sama mengatur Taste Profile."
+                                    : "Food Twin muncul setelah kamu saling follow (mutual) dengan teman yang sudah mengatur Taste Profile."
+                                  : "Teman mutualmu belum mengatur Taste Profile mereka."}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {(!meBase.hasTaste || twinMismatchReason === "need_my_taste") && (
+                          <button
+                            type="button"
+                            onClick={() => setScreen("taste")}
+                            className="h-10 rounded-full bg-[#D9462F] px-5 text-xs font-extrabold text-white hover:bg-[#C13A24]"
+                          >
+                            Atur Taste Profile
+                          </button>
+                        )}
+                        {twinMismatchReason === "not_mutual" && requestedTwin && !followingUserIds.includes(requestedTwin.id) && (
+                          <button
+                            type="button"
+                            onClick={() => toggleFollowUser(requestedTwin)}
+                            className="h-10 rounded-full bg-[#D9462F] px-5 text-xs font-extrabold text-white hover:bg-[#C13A24]"
+                          >
+                            {requestedTwin.followsMe ? `Follow Back ${requestedTwin.displayName}` : `Ikuti ${requestedTwin.displayName}`}
+                          </button>
+                        )}
+                        {!twinMismatchReason && meBase.hasTaste && mutualUsers.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openConnectionsModal(users.length > 0 ? "followers" : "mutuals")}
+                            className="h-10 rounded-full border border-[#D9462F] px-5 text-xs font-extrabold text-[#D9462F] hover:bg-[#FDEEEB]"
+                          >
+                            {users.length > 0 ? "Lihat koneksi" : "Cari teman"}
+                          </button>
+                        )}
+                        {twinMismatchReason && twinUsers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTwinId(twinUsers[0].id)}
+                            className="h-10 rounded-full border border-[#EFE7D8] bg-[#FAF6EE] px-4 text-xs font-extrabold text-[#1E1B18]"
+                          >
+                            Lihat Food Twin lainnya
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )}
                   {selectedTwin && (<>
                   {/* Hero Gradient Bersih */}
@@ -4259,20 +4486,26 @@ export default function App() {
                         <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#78716C]">
                           Resto yang sama-sama kalian suka
                         </p>
-                        <div className="mt-2 grid grid-cols-3 gap-2">
-                          {selectedTwin.sharedPlaces.map((sp) => (
-                            <div
-                              key={sp.name}
-                              className="rounded-2xl border border-[#EFE7D8] bg-white p-3 text-center"
-                            >
-                              <span className="text-xl">{sp.emoji}</span>
-                              <p className="mt-1 line-clamp-2 text-[11px] font-extrabold text-[#1E1B18]">
-                                {sp.name}
-                              </p>
-                              <p className="mt-0.5 text-[10px] text-[#78716C]">{sp.score}</p>
-                            </div>
-                          ))}
-                        </div>
+                        {selectedTwin.sharedPlaces.length === 0 ? (
+                          <p className="mt-2 rounded-2xl border border-[#EFE7D8] bg-white p-3.5 text-xs text-[#78716C]">
+                            Belum ada restoran yang sama-sama kalian review.
+                          </p>
+                        ) : (
+                          <div className="mt-2 grid grid-cols-3 gap-2">
+                            {selectedTwin.sharedPlaces.map((sp) => (
+                              <div
+                                key={sp.name}
+                                className="rounded-2xl border border-[#EFE7D8] bg-white p-3 text-center"
+                              >
+                                <span className="text-xl">{sp.emoji}</span>
+                                <p className="mt-1 line-clamp-2 text-[11px] font-extrabold text-[#1E1B18]">
+                                  {sp.name}
+                                </p>
+                                <p className="mt-0.5 text-[10px] text-[#78716C]">{sp.score}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="rounded-2xl bg-[#F2EBE0] p-3.5 text-xs text-[#57534E]">
@@ -4293,6 +4526,10 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => {
+                              if (!mutualUsers.some((u) => u.id === selectedTwin.id)) {
+                                showToast("Ajak makan bareng tersedia setelah saling follow (mutual)");
+                                return;
+                              }
                               setNewPlanMembers([selectedTwin.id]);
                               setBlendMode("group");
                               setGroupStep("create");
@@ -4361,6 +4598,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   if (item.id === "Profil") setViewingUserId(null);
+                  if (item.id === "Blend" && activeTab !== "Blend") setSelectedTwinId(null);
                   setActiveTab(item.id);
                 }}
                 className={`flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${

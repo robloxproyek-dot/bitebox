@@ -230,9 +230,11 @@ export function archetypeOf(levels) {
   const [a, b] = Object.entries(levels || DEFAULT_TASTE).sort((x, y) => y[1] - x[1]);
   return `The ${DIM_LABEL[a[0]]} ${DIM_LABEL[b[0]]} Explorer`;
 }
+const tasteVal = (v) => (v != null && !Number.isNaN(Number(v)) ? Number(v) : 3);
+
 export function tasteSimilarity(a, b) {
   if (!a || !b) return null;
-  const diffs = ["spicy", "sweet", "savory"].map((k) => Math.abs((a[k] || 3) - (b[k] || 3)));
+  const diffs = ["spicy", "sweet", "savory"].map((k) => Math.abs(tasteVal(a[k]) - tasteVal(b[k])));
   return Math.round((1 - diffs.reduce((s, x) => s + x, 0) / diffs.length / 4) * 100);
 }
 
@@ -242,12 +244,16 @@ export function buildTwinData(user, meLevels, myReviews, theirReviews, restauran
   const base = { matchScore: pct, summaryLine: "", matchReasons: [], sharedPlaces: [], differenceNote: "" };
   if (pct == null) return base;
   const dims = ["spicy", "sweet", "savory"];
-  const reasons = dims.map((k) => ({
-    icon: { spicy: "🌶️", sweet: "🍰", savory: "🍜" }[k],
-    title: `Level ${DIM_LABEL[k].toLowerCase()}`,
-    desc: `Kamu ${meLevels[k]}/5 · ${user.displayName} ${t[k]}/5`,
-    stat: `${Math.round((1 - Math.abs(meLevels[k] - t[k]) / 4) * 100)}%`,
-  }));
+  const reasons = dims.map((k) => {
+    const mineVal = tasteVal(meLevels[k]);
+    const theirVal = tasteVal(t[k]);
+    return {
+      icon: { spicy: "🌶️", sweet: "🍰", savory: "🍜" }[k],
+      title: `Level ${DIM_LABEL[k].toLowerCase()}`,
+      desc: `Kamu ${mineVal}/5 · ${user.displayName} ${theirVal}/5`,
+      stat: `${Math.round((1 - Math.abs(mineVal - theirVal) / 4) * 100)}%`,
+    };
+  });
   const mine = new Map(myReviews.map((r) => [r.restaurant_id, r.rating]));
   const shared = theirReviews.filter((r) => mine.has(r.restaurant_id));
   const sharedPlaces = shared.slice(0, 3).map((r) => ({
@@ -264,7 +270,7 @@ export function buildTwinData(user, meLevels, myReviews, theirReviews, restauran
       stat: String(shared.length),
     });
   }
-  const worst = dims.map((k) => [k, Math.abs(meLevels[k] - t[k])]).sort((a, b) => b[1] - a[1])[0];
+  const worst = dims.map((k) => [k, Math.abs(tasteVal(meLevels[k]) - tasteVal(t[k]))]).sort((a, b) => b[1] - a[1])[0];
   return {
     matchScore: pct,
     summaryLine: `Kamu dan ${user.displayName} punya selera ${pct}% mirip.`,
@@ -273,7 +279,7 @@ export function buildTwinData(user, meLevels, myReviews, theirReviews, restauran
     differenceNote:
       worst[1] === 0
         ? "Selera kalian sama persis di semua level."
-        : `Bedanya: ${user.displayName} ${DIM_LABEL[worst[0]].toLowerCase()} ${t[worst[0]]}, kamu ${meLevels[worst[0]]}.`,
+        : `Bedanya: ${user.displayName} ${DIM_LABEL[worst[0]].toLowerCase()} ${tasteVal(t[worst[0]])}, kamu ${tasteVal(meLevels[worst[0]])}.`,
   };
 }
 
